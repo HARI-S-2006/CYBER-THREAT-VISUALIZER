@@ -14,12 +14,20 @@ export function AttackConsole() {
   
   // Status State
   const [elapsed, setElapsed] = useState(0)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | undefined
     if (activeAttack) {
       interval = setInterval(() => {
-        setElapsed(prev => prev + 1)
+        setElapsed(prev => {
+          if (prev + 1 >= duration) {
+            setActiveAttack(null)
+            setActiveCategory(null)
+            return 0
+          }
+          return prev + 1
+        })
       }, 1000)
     } else {
       setElapsed(0)
@@ -27,7 +35,7 @@ export function AttackConsole() {
     return () => {
       if (interval) clearInterval(interval)
     }
-  }, [activeAttack])
+  }, [activeAttack, duration])
 
   const handleAttack = async (category: string, type: string) => {
     setLoading(true)
@@ -53,33 +61,64 @@ export function AttackConsole() {
   }
   
   const startSimulation = async (category: string, type: string) => {
+    setErrorMsg(null)
+    const safeRate = Math.max(1, Math.min(500, rate))
+    const safeDuration = Math.max(1, Math.min(120, duration))
     try {
-      await fetch('http://localhost:8000/api/v1/simulation/start', {
+      const res = await fetch('http://localhost:8000/api/v1/simulation/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           attack_category: category, 
           attack_type: type, 
           target, 
-          rate, 
-          duration, 
+          rate: safeRate, 
+          duration: safeDuration, 
           mode 
         })
       })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }))
+        setErrorMsg(err.detail || `Failed to start (HTTP ${res.status})`)
+        return
+      }
+      setRate(safeRate)
+      setDuration(safeDuration)
       setActiveAttack(type)
       setActiveCategory(category)
       setElapsed(0)
     } catch (e) {
       console.error("Failed to start simulation", e)
+      setErrorMsg("Backend unreachable on http://localhost:8000")
     }
   }
 
   const handleStop = async () => {
     setLoading(true)
+    setErrorMsg(null)
     try {
       await fetch('http://localhost:8000/api/v1/simulation/stop', { method: 'POST' })
       setActiveAttack(null)
       setActiveCategory(null)
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleReset = async () => {
+    setLoading(true)
+    setErrorMsg(null)
+    try {
+      await fetch('http://localhost:8000/api/v1/simulation/reset', { method: 'POST' })
+      setActiveAttack(null)
+      setActiveCategory(null)
+      setElapsed(0)
+      setTarget('127.0.0.1')
+      setMode('SYNTHETIC')
+      setRate(50)
+      setDuration(30)
     } catch (e) {
       console.error(e)
     } finally {
@@ -108,9 +147,19 @@ export function AttackConsole() {
 
   return (
     <div className="flex-1 overflow-y-auto flex flex-col">
-      <h3 className="text-cyan-400 font-bold mb-4 font-mono border-b border-cyan-500/30 pb-2 text-center text-lg tracking-widest">
-        ATTACK SIMULATION
-      </h3>
+      <div className="mb-4 border-b border-cyan-500/30 pb-2 text-center">
+        <h3 className="text-cyan-400 font-bold font-mono text-lg tracking-widest">
+          ATTACK SIMULATION LAB
+        </h3>
+        <span className="inline-block mt-1 px-2 py-0.5 text-[10px] font-mono rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/40">
+          {mode === 'SYNTHETIC' ? 'SIMULATION MODE (SAFE)' : 'LOCAL LAB ONLY (LOOPBACK/RFC1918)'}
+        </span>
+      </div>
+      {errorMsg && (
+        <div className="mb-3 p-2 text-[10px] font-mono text-red-300 bg-red-500/10 border border-red-500/40 rounded">
+          {errorMsg}
+        </div>
+      )}
       
       <div className="space-y-4 flex-1">
         {/* Controls */}
@@ -147,21 +196,25 @@ export function AttackConsole() {
           </div>
 
           <div>
-            <label className="block text-[10px] text-cyber-textDim uppercase tracking-wider mb-1">Rate (PPS)</label>
+            <label className="block text-[10px] text-cyber-textDim uppercase tracking-wider mb-1">Rate (1–500 PPS)</label>
             <input 
               type="number" 
+              min={1}
+              max={500}
               value={rate}
-              onChange={(e) => setRate(Number(e.target.value))}
+              onChange={(e) => setRate(Math.max(1, Math.min(500, Number(e.target.value) || 1)))}
               className="w-full bg-black/50 border border-cyan-500/30 text-cyan-400 px-2 py-1 text-sm font-mono outline-none focus:border-cyan-400"
             />
           </div>
           
           <div>
-            <label className="block text-[10px] text-cyber-textDim uppercase tracking-wider mb-1">Duration (s)</label>
+            <label className="block text-[10px] text-cyber-textDim uppercase tracking-wider mb-1">Duration (1–120s)</label>
             <input 
               type="number" 
+              min={1}
+              max={120}
               value={duration}
-              onChange={(e) => setDuration(Number(e.target.value))}
+              onChange={(e) => setDuration(Math.max(1, Math.min(120, Number(e.target.value) || 1)))}
               className="w-full bg-black/50 border border-cyan-500/30 text-cyan-400 px-2 py-1 text-sm font-mono outline-none focus:border-cyan-400"
             />
           </div>
@@ -211,17 +264,26 @@ export function AttackConsole() {
           <span className="text-cyan-400">{elapsed}s</span>
         </div>
         
-        <button
-          disabled={!activeAttack || loading}
-          onClick={handleStop}
-          className={`w-full mt-4 py-2 text-xs font-mono font-bold border transition-colors ${
-            activeAttack
-              ? 'bg-red-500/20 text-red-400 border-red-500/50 hover:bg-red-500/30 cursor-pointer shadow-[0_0_15px_rgba(239,68,68,0.3)]'
-              : 'bg-transparent text-gray-600 border-gray-800 cursor-not-allowed'
-          }`}
-        >
-          [ STOP CURRENT SIMULATION ]
-        </button>
+        <div className="flex gap-2 mt-4">
+          <button
+            disabled={!activeAttack || loading}
+            onClick={handleStop}
+            className={`flex-1 py-2 text-xs font-mono font-bold border transition-colors ${
+              activeAttack
+                ? 'bg-red-500/20 text-red-400 border-red-500/50 hover:bg-red-500/30 cursor-pointer shadow-[0_0_15px_rgba(239,68,68,0.3)]'
+                : 'bg-transparent text-gray-600 border-gray-800 cursor-not-allowed'
+            }`}
+          >
+            [ STOP ]
+          </button>
+          <button
+            disabled={loading}
+            onClick={handleReset}
+            className="px-3 py-2 text-xs font-mono font-bold border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/10 transition-colors"
+          >
+            [ RESET ]
+          </button>
+        </div>
       </div>
     </div>
   )

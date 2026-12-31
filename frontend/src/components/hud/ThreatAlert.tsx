@@ -6,6 +6,7 @@ export function ThreatAlert() {
   const { threats } = useStore()
   const [visibleAlert, setVisibleAlert] = useState<any>(null)
   const [show, setShow] = useState(false)
+  const [muted, setMuted] = useState(true)
   
   useEffect(() => {
     if (threats.length > 0) {
@@ -40,31 +41,42 @@ export function ThreatAlert() {
               </svg>
             </div>
             <div>
-              <p className="font-mono text-sm font-bold text-cyber-danger">THREAT DETECTED</p>
-              <p className="text-xs text-cyber-textDim">{visibleAlert.threat_type}</p>
+              <p className="font-mono text-sm font-bold text-cyber-danger">WARNING: MALICIOUS ACTIVITY DETECTED</p>
+              <p className="text-xs text-cyber-textDim">
+                {visibleAlert.threat_type} {visibleAlert.source_mode === 'SIMULATION' || visibleAlert.source_mode === 'SYNTHETIC' ? '• SIMULATION' : ''}
+              </p>
             </div>
           </div>
-          <button
-            onClick={() => setShow(false)}
-            className="text-cyber-textDim hover:text-cyber-danger transition-colors"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMuted(m => !m)}
+              className="text-[10px] font-mono px-1.5 py-0.5 border border-cyber-panelBorder rounded text-cyber-textDim hover:text-cyber-text"
+              title="Toggle alert mute"
+            >
+              {muted ? 'MUTED' : 'SOUND'}
+            </button>
+            <button
+              onClick={() => setShow(false)}
+              className="text-cyber-textDim hover:text-cyber-danger transition-colors"
+            >
+              ✕
+            </button>
+          </div>
         </div>
         
         <div className="mt-3 space-y-2 text-xs">
           <div className="grid grid-cols-2 gap-2">
             <div className="panel p-2">
               <p className="text-xs text-cyber-textDim">SOURCE</p>
-              <p className="font-mono text-sm text-cyber-text">{visibleAlert.src_ip}:{visibleAlert.src_port}</p>
+              <p className="font-mono text-sm text-cyber-text">{visibleAlert.src_ip}:{visibleAlert.src_port ?? visibleAlert.features?.src_port ?? '*'}</p>
             </div>
             <div className="panel p-2">
               <p className="text-xs text-cyber-textDim">TARGET</p>
-              <p className="font-mono text-sm text-cyber-text">{visibleAlert.dst_ip}:{visibleAlert.dst_port}</p>
+              <p className="font-mono text-sm text-cyber-text">{visibleAlert.dst_ip}:{visibleAlert.dst_port ?? visibleAlert.features?.dst_port ?? '*'}</p>
             </div>
             <div className="panel p-2">
               <p className="text-xs text-cyber-textDim">PROTOCOL</p>
-              <p className="font-mono text-sm text-cyber-primary">{visibleAlert.protocol}</p>
+              <p className="font-mono text-sm text-cyber-primary">{visibleAlert.protocol ?? visibleAlert.features?.protocol ?? 'N/A'}</p>
             </div>
             <div className="panel p-2">
               <p className="text-xs text-cyber-textDim">SCORE</p>

@@ -276,6 +276,69 @@ async def retrain_model():
         return {"status": "retrained", "result": result}
 
 
+@router.get("/events")
+async def get_recent_events(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    """Get recent network events from the features stream."""
+    events = []
+    try:
+        streams = await redis_manager.xread(
+            {settings.channel_features: "0"},
+            count=limit + offset,
+            block=100,
+        )
+        for _stream_name, messages in streams:
+            for msg_id, msg_data in messages:
+                if isinstance(msg_data, dict) and "data" in msg_data and isinstance(msg_data["data"], str):
+                    ev = json.loads(msg_data["data"])
+                else:
+                    ev = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
+                ev.setdefault("event_id", msg_id)
+                events.append(ev)
+    except Exception as e:
+        logger.error(f"Error fetching events: {e}")
+    return events[offset:offset + limit]
+
+
+@router.get("/system-status")
+async def get_system_status():
+    """Return individual dependency and pipeline health details."""
+    from backend.api.websocket import ws_manager
+    from backend.api.simulation import active_simulations
+
+    redis_ok = await redis_manager.ping()
+    ml_ok = bool(detection_service.detector and detection_service.detector.is_fitted)
+    sim_proc = active_simulations.get("current")
+    sim_running = sim_proc is not None and sim_proc.poll() is None
+
+    return {
+        "status": "healthy" if redis_ok else "degraded",
+        "timestamp": time.time(),
+        "uptime_seconds": time.time() - getattr(settings, "_start_time", time.time()),
+        "dependencies": {
+            "redis": {
+                "status": "ok" if redis_ok else "unavailable",
+                "host": settings.redis_host,
+                "port": settings.redis_port,
+            },
+            "ml_model": {
+                "status": "loaded" if ml_ok else "unfitted",
+                "threshold": getattr(detection_service.detector, "threshold", None),
+            },
+            "websocket": {
+                "status": "ok",
+                "active_clients": ws_manager.get_connection_count(),
+            },
+            "simulation": {
+                "running": sim_running,
+                "mode": "SIMULATION" if sim_running else "IDLE",
+            },
+        },
+    }
+
+
 @router.get("/api/packets/recent")
 async def get_recent_packets(limit: int = Query(100, ge=1, le=1000)):
     """Get recent packets from the features stream."""

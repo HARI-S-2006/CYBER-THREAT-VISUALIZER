@@ -208,10 +208,18 @@ def create_app() -> FastAPI:
     
     @app.get("/health")
     async def health_check():
+        redis_ok = await redis_manager.ping()
+        model_ok = bool(detection_service.detector and detection_service.detector.is_fitted)
+        overall = "healthy" if redis_ok else "degraded"
         return {
-            "status": "healthy",
+            "status": overall,
             "timestamp": time.time(),
-            "version": "2.0.0"
+            "version": "2.0.0",
+            "dependencies": {
+                "redis": "ok" if redis_ok else "unavailable",
+                "ml_model": "loaded" if model_ok else "unfitted",
+                "websocket_clients": ws_manager.get_connection_count(),
+            },
         }
     
     return app
