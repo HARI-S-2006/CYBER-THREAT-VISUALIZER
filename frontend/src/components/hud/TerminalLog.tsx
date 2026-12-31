@@ -2,18 +2,24 @@ import { useStore } from '../../hooks/useStore'
 import { cn } from '../../utils/cn'
 
 export function TerminalLog() {
-  const { packets } = useStore()
+  const { anomalies, threats } = useStore()
   
-  const logEntries = packets.slice(0, 20).map((p, i) => ({
-    id: i,
-    timestamp: p.start_time ?? p.timestamp ?? Date.now() / 1000,
-    src: `${p.src_ip}:${p.src_port}`,
-    dst: `${p.dst_ip}:${p.dst_port}`,
-    protocol: p.protocol,
-    size: p.length,
-    anomaly: p.anomaly,
-    threat_type: p.threat_type,
-  }))
+  // Combine anomalies and threats for terminal log
+  const allEvents = [...anomalies, ...threats].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+  
+  const logEntries = allEvents.slice(0, 20).map((p, i) => {
+    const features = p.features || p
+    return {
+      id: i,
+      timestamp: p.timestamp ?? Date.now() / 1000,
+      src: `${features.src_ip || '?'}:${features.src_port || '?'}`,
+      dst: `${features.dst_ip || '?'}:${features.dst_port || '?'}`,
+      protocol: features.protocol || '?',
+      size: features.length || features.pkt_len || features.byte_count || 0,
+      anomaly: p.is_anomaly || p.anomaly || false,
+      threat_type: p.threat_type || p.threat_details?.threat_type || 'ANOMALY',
+    }
+  })
   
   const formatTime = (ts: number) => (Number.isFinite(ts) ? new Date(ts * 1000).toLocaleTimeString() : '--:--:--')
   
@@ -54,7 +60,7 @@ export function TerminalLog() {
                 {entry.anomaly && (
                   <>
                     <span className="text-cyber-textDim mx-1">|</span>
-                    <span className="badge badge-danger">{entry.threat_type || 'ANOMALY'}</span>
+                    <span className="badge badge-danger">{entry.threat_type}</span>
                   </>
                 )}
               </div>

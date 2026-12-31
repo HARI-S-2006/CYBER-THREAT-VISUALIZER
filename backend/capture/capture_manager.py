@@ -327,11 +327,14 @@ class LibpcapFallback:
                 return
             
             ip_layer = pkt[IP]
+            # Convert IP string to integer (network byte order)
+            def ip_to_int(ip_str: str) -> int:
+                return sum(int(octet) << (8 * (3-i)) for i, octet in enumerate(ip_str.split('.')))
+            
             meta = PacketMetadata(
                 timestamp_ns=int(pkt.time * 1e9),
-                src_ip=int.from_bytes(ip_layer.src.encode(), 'big') if False else 
-                       sum(int(octet) << (8 * (3-i)) for i, octet in enumerate(ip_layer.src.split('.'))),
-                dst_ip=sum(int(octet) << (8 * (3-i)) for i, octet in enumerate(ip_layer.dst.split('.'))),
+                src_ip=ip_to_int(ip_layer.src),
+                dst_ip=ip_to_int(ip_layer.dst),
                 src_port=0,
                 dst_port=0,
                 protocol=ip_layer.proto,

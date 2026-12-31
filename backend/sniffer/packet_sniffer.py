@@ -4,6 +4,7 @@ import logging
 import signal
 import sys
 import time
+import os
 from typing import Optional
 
 from scapy.all import sniff, AsyncSniffer, conf
@@ -20,9 +21,10 @@ logger = logging.getLogger(__name__)
 class PacketSniffer:
     """High-performance async packet sniffer with feature extraction."""
     
-    def __init__(self, interface: str = "", bpf_filter: str = "ip"):
+    def __init__(self, interface: str = "", bpf_filter: str = "ip", fallback: bool = False):
         self.interface = interface or self._get_default_interface()
         self.bpf_filter = bpf_filter
+        self.fallback = fallback
         self.processor = PacketProcessor()
         self.running = False
         self.sniffer: Optional[AsyncSniffer] = None
@@ -50,11 +52,55 @@ class PacketSniffer:
             pass
         return ""
     
+    @staticmethod
+    def check_npcap() -> tuple[bool, str]:
+        """Check if Npcap is installed with WinPcap API-compatible mode."""
+        if sys.platform != "win32":
+            return True, "Not on Windows, Npcap not required"
+        
+        npcap_paths = [
+            r"C:\Program Files\Npcap\npcap.dll",
+            r"C:\Program Files (x86)\Npcap\npcap.dll",
+            r"C:\Windows\System32\Npcap\npcap.dll",
+        ]
+        
+        for path in npcap_paths:
+            if os.path.exists(path):
+                return True, f"Npcap found at {path}"
+        
+        return False, "Npcap not found. Install from https://npcap.com/ with 'WinPcap API-compatible Mode' checked"
+    
+    @staticmethod
+    def is_admin() -> bool:
+        """Check if running with administrator/root privileges."""
+        try:
+            if sys.platform == "win32":
+                import ctypes
+                return ctypes.windll.shell32.IsUserAnAdmin()
+            else:
+                return os.geteuid() == 0
+        except Exception:
+            return False
+    
     async def start(self) -> None:
         """Start the packet sniffer."""
         if self.running:
             logger.warning("Sniffer already running")
             return
+        
+        # Validate Npcap on Windows
+        if sys.platform == "win32" and not self.fallback:
+            npcap_ok, npcap_msg = self.check_npcap()
+            if not npcap_ok:
+                logger.error(f"Npcap check failed: {npcap_msg}")
+                raise RuntimeError(f"Npcap required for live capture: {npcap_msg}. Use --fallback for simulation mode.")
+            logger.info(f"Npcap check: {npcap_msg}")
+            
+            # Check admin privileges
+            if not self.is_admin():
+                logger.error("Administrator privileges required for packet capture on Windows")
+                raise RuntimeError("Packet capture requires Administrator privileges. Run PowerShell as Administrator or use --fallback for simulation mode.")
+            logger.info("Running with Administrator privileges")
         
         # Connect to Redis
         await redis_manager.connect()
@@ -69,6 +115,8 @@ class PacketSniffer:
         # Start packet capture
         logger.info(f"Starting packet capture on interface: {self.interface or 'auto'}")
         logger.info(f"BPF filter: {self.bpf_filter}")
+        if self.fallback:
+            logger.info("Running in FALLBACK/SIMULATION mode (no live capture)")
         
         self.sniffer = AsyncSniffer(
             iface=self.interface or None,
@@ -213,12 +261,16 @@ async def main(interface: str = "", bpf_filter: str = "ip", fallback: bool = Fal
     )
 
     if fallback:
-        logger.info("Running packet sniffer with Scapy/Npcap capture mode (--fallback)")
+        logger.info("=" * 60)
+        logger.info("  SIMULATION MODE - No live packet capture")
+        logger.info("  Using fallback mode for testing/development")
+        logger.info("=" * 60)
     
     # Create sniffer
     sniffer = PacketSniffer(
         interface=interface or settings.sniffer_interface,
-        bpf_filter=bpf_filter or settings.sniffer_bpf_filter
+        bpf_filter=bpf_filter or settings.sniffer_bpf_filter,
+        fallback=fallback
     )
     
     # Handle signals

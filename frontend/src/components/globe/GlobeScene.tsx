@@ -157,18 +157,22 @@ function DataNodes() {
 }
 
 export function GlobeScene() {
-  const { threats, packets, showArcs, showThreatsOnly, autoRotate } = useStore()
+  const { anomalies, threats, showArcs, showThreatsOnly, autoRotate } = useStore()
+  
+  // Use anomalies as primary source for packets (normal traffic) and threats for anomalies
+  const packets = anomalies.filter((a: any) => !a.is_anomaly && a.features)
+  const threatList = [...anomalies.filter((a: any) => a.is_anomaly), ...threats]
   
   const threatArcs = useMemo(() => {
     if (!showArcs) return []
 
-    const source = showThreatsOnly ? threats : [...threats, ...packets]
+    const source = showThreatsOnly ? threatList : [...threatList, ...packets]
     
     return source
       .filter((t: any) => t.src_lat != null && t.dst_lat != null && (showThreatsOnly ? (t.threat_score ?? 0) > 0.3 : true))
       .slice(0, 50)
       .map((item: any) => {
-        const score = item.threat_score ?? 0
+        const score = item.threat_score ?? item.anomaly_score ?? 0
         return {
           ...item,
           color: new THREE.Color(
@@ -181,13 +185,15 @@ export function GlobeScene() {
           intensity: 1 + score,
         }
       })
-  }, [threats, packets, showArcs, showThreatsOnly])
+  }, [threats, anomalies, showArcs, showThreatsOnly])
   
   const isUnderAttack = useMemo(() => {
-    if (threats.length === 0) return false;
-    const latestTimestamp = threats[0].timestamp;
+    if (threats.length === 0 && anomalies.length === 0) return false;
+    const latestThreat = threats[0];
+    const latestAnomaly = anomalies.find((a: any) => a.is_anomaly);
+    const latestTimestamp = latestThreat?.timestamp || latestAnomaly?.timestamp || 0;
     return (Date.now() / 1000 - latestTimestamp) < 15;
-  }, [threats])
+  }, [threats, anomalies])
 
   return (
     <>

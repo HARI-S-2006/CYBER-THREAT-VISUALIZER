@@ -1,26 +1,28 @@
 <# 
 .SYNOPSIS
-    Starts the Frontend (React + Vite + Three.js)
+    Starts Frontend (React + Vite + Three.js) for Cyber Threat Visualizer
 .DESCRIPTION
-    Window 4: Frontend development server with Vite
+    Installs npm dependencies if needed and starts the Vite dev server on port 3000.
 .REQUIRES
-    - Node.js 20+ installed
-    - Dependencies installed (npm install)
+    - Node.js 20+
+    - Backend API running on port 8000
 #>
 
-# Resolve project root dynamically
-$ProjectRoot = Split-Path -Parent $PSScriptRoot
-Set-Location $ProjectRoot
+param(
+    [switch]$SkipPrompts
+)
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "   WINDOW 4: FRONTEND (React + Vite + Three.js)" -ForegroundColor Cyan
+Write-Host "   FRONTEND - PORT 3000" -ForegroundColor Cyan
 Write-Host "============================================================"
 Write-Host ""
 
-Write-Host "[INFO] Project Root: $ProjectRoot" -ForegroundColor Yellow
+# Resolve project root dynamically
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+$frontendDir = "$ProjectRoot\frontend"
+Set-Location $frontendDir
+Write-Host "[INFO] Frontend Directory: $frontendDir" -ForegroundColor Yellow
 Write-Host ""
-
-Set-Location (Join-Path $ProjectRoot "frontend")
 
 # Check Node.js
 Write-Host "[INFO] Checking Node.js..." -ForegroundColor Yellow
@@ -29,7 +31,6 @@ try {
     Write-Host "[OK] Node.js: $nodeVersion" -ForegroundColor Green
 } catch {
     Write-Error "Node.js not found. Install from https://nodejs.org"
-    Read-Host "Press Enter to exit"
     exit 1
 }
 
@@ -38,31 +39,49 @@ try {
     $npmVersion = npm --version
     Write-Host "[OK] npm: $npmVersion" -ForegroundColor Green
 } catch {
-    Write-Error "npm not found"
-    Read-Host "Press Enter to exit"
+    Write-Error "npm not found."
     exit 1
 }
-
-# Check if node_modules exists
 Write-Host ""
-Write-Host "[INFO] Checking Node.js dependencies..." -ForegroundColor Yellow
+
+# Install dependencies if node_modules missing
 if (-not (Test-Path "node_modules")) {
-    Write-Host "[INFO] Installing Node.js dependencies..." -ForegroundColor Yellow
+    Write-Host "[INFO] Installing npm dependencies (first run)..." -ForegroundColor Yellow
     npm install
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "npm install failed"
-        Read-Host "Press Enter to exit"
+        Write-Error "npm install failed."
         exit 1
     }
-    Write-Host "[OK] Node.js dependencies installed" -ForegroundColor Green
+    Write-Host "[OK] Dependencies installed" -ForegroundColor Green
 } else {
-    Write-Host "[OK] Node.js dependencies ready" -ForegroundColor Green
+    Write-Host "[OK] Dependencies already installed" -ForegroundColor Green
+}
+Write-Host ""
+
+# Verify backend API is reachable
+Write-Host "[INFO] Verifying Backend API connectivity..." -ForegroundColor Yellow
+$backendReady = $false
+for ($i = 1; $i -le 30; $i++) {
+    try {
+        $response = Invoke-RestMethod -Uri "http://localhost:8000/health" -ErrorAction Stop -TimeoutSec 2
+        if ($response.status -eq "healthy") {
+            $backendReady = $true
+            break
+        }
+    } catch { }
+    Start-Sleep -Seconds 1
 }
 
+if ($backendReady) {
+    Write-Host "[OK] Backend API reachable" -ForegroundColor Green
+} else {
+    Write-Warning "Backend API not responding. Frontend will start but WebSocket may fail."
+}
 Write-Host ""
-Write-Host "[INFO] Starting Frontend dev server on http://localhost:3000..." -ForegroundColor Yellow
-Write-Host "The dashboard will be available at: http://localhost:3000" -ForegroundColor Cyan
-Write-Host "Press Ctrl+C to stop" -ForegroundColor Yellow
+
+# Start Frontend Dev Server
+Write-Host "[INFO] Starting Vite dev server on http://localhost:3000..." -ForegroundColor Yellow
+Write-Host "[INFO] Press Ctrl+C to stop" -ForegroundColor Yellow
 Write-Host ""
 
 npm run dev

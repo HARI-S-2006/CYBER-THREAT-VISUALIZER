@@ -134,7 +134,7 @@ export function AttackConsole() {
           disabled={loading}
           onClick={() => handleAttack(category, type.toLowerCase())}
           className={`px-2 py-1 text-xs font-mono border transition-colors ${
-            activeAttack === type.toLowerCase()
+            activeCategory === category && activeAttack === type.toLowerCase()
               ? 'bg-red-500/20 text-red-400 border-red-500/50 shadow-[0_0_10px_rgba(239,68,68,0.2)]'
               : 'bg-transparent text-cyan-400 border-cyan-500/30 hover:bg-cyan-500/10'
           }`}

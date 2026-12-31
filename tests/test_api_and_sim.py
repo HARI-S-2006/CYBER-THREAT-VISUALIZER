@@ -99,7 +99,7 @@ def test_health_and_status_routes_structure():
 
 def test_network_event_schema_validation():
     import pytest
-    from backend.models.network_event import NetworkEvent, Severity, SourceMode
+    from backend.models.network_event import NetworkEvent, Severity, SourceMode, Protocol
 
     ev = NetworkEvent(
         source_mode=SourceMode.SIMULATION,
@@ -107,7 +107,7 @@ def test_network_event_schema_validation():
         destination_ip="192.168.1.100",
         source_port=50000,
         destination_port=80,
-        protocol="tcp",
+        protocol=Protocol.TCP,
         tcp_flags=["SYN"],
         packet_size=64,
         anomaly=True,

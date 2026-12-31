@@ -22,6 +22,9 @@ class Connection:
     connected_at: float = field(default_factory=time.time)
     subscriptions: Set[str] = field(default_factory=set)
     last_ping: float = field(default_factory=time.time)
+    # Bounded queue for backpressure
+    _send_queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=1000))
+    _send_task: Optional[asyncio.Task] = None
 
 
 class WebSocketManager:
@@ -42,6 +45,9 @@ class WebSocketManager:
         )
         self.connections[client_id] = connection
         
+        # Start send task for this connection
+        connection._send_task = asyncio.create_task(self._send_loop(connection))
+        
         # Subscribe to default channels
         await self.subscribe(client_id, "packets")
         await self.subscribe(client_id, "threats")
@@ -50,10 +56,48 @@ class WebSocketManager:
         logger.info(f"Client {client_id} connected. Total connections: {len(self.connections)}")
         return connection
     
+    async def _send_loop(self, connection: Connection) -> None:
+        """Process send queue with backpressure handling."""
+        try:
+            while True:
+                try:
+                    # Wait for message with timeout to allow checking connection state
+                    message = await asyncio.wait_for(
+                        connection._send_queue.get(),
+                        timeout=1.0
+                    )
+                    
+                    # Check if connection is still alive
+                    if connection.client_id not in self.connections:
+                        break
+                    
+                    await connection.websocket.send_json(message)
+                except asyncio.TimeoutError:
+                    # Check if connection still exists
+                    if connection.client_id not in self.connections:
+                        break
+                    continue
+                except Exception as e:
+                    logger.error(f"Send error for {connection.client_id}: {e}")
+                    break
+        except asyncio.CancelledError:
+            pass
+        finally:
+            # Clean up
+            connection._send_task = None
+    
     async def disconnect(self, client_id: str) -> None:
         """Disconnect a client."""
         if client_id in self.connections:
             conn = self.connections.pop(client_id)
+            # Cancel send task
+            if conn._send_task:
+                conn._send_task.cancel()
+                try:
+                    await conn._send_task
+                except asyncio.CancelledError:
+                    pass
+            # Close websocket
             try:
                 await conn.websocket.close()
             except Exception:
@@ -82,32 +126,37 @@ class WebSocketManager:
         return True
     
     async def send_personal(self, client_id: str, message: dict) -> bool:
-        """Send a message to a specific client."""
+        """Send a message to a specific client (uses queue for backpressure)."""
         if client_id not in self.connections:
             return False
         
         conn = self.connections[client_id]
         try:
-            await conn.websocket.send_json(message)
+            # Try to put in queue without blocking
+            conn._send_queue.put_nowait(message)
             return True
+        except asyncio.QueueFull:
+            logger.warning(f"Send queue full for {client_id}, dropping message")
+            return False
         except Exception as e:
-            logger.error(f"Error sending to {client_id}: {e}")
+            logger.error(f"Error queuing message for {client_id}: {e}")
             await self.disconnect(client_id)
             return False
     
     async def broadcast(self, channel: str, message: dict, exclude: Optional[str] = None) -> int:
-        """Broadcast a message to all clients subscribed to a channel."""
+        """Broadcast a message to all clients subscribed to a channel (uses queues)."""
         count = 0
         for client_id, conn in list(self.connections.items()):
             if client_id == exclude:
                 continue
             if channel in conn.subscriptions:
                 try:
-                    await conn.websocket.send_json(message)
+                    conn._send_queue.put_nowait(message)
                     count += 1
+                except asyncio.QueueFull:
+                    logger.warning(f"Broadcast queue full for {client_id}, dropping message")
                 except Exception as e:
                     logger.error(f"Broadcast error to {client_id}: {e}")
-                    # Don't disconnect here, let the receive loop handle it
         return count
     
     async def broadcast_all(self, message: dict) -> int:

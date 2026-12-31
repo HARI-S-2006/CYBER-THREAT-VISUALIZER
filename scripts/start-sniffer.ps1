@@ -1,100 +1,107 @@
 <# 
 .SYNOPSIS
-    Starts the Packet Sniffer with fallback mode
+    Starts Packet Sniffer (Scapy/Npcap) for Cyber Threat Visualizer
 .DESCRIPTION
-    Window 3: Packet capture with Scapy (fallback mode for Windows)
+    Launches the packet capture module with Scapy/Npcap fallback mode.
+    Requires Administrator privileges for live capture.
 .REQUIRES
-    - Run as Administrator (for packet capture)
-    - Npcap installed with WinPcap API-compatible mode
-    - Python virtual environment activated
-    - Redis running
+    - Run as Administrator
+    - Npcap installed with WinPcap API-compatible Mode
+    - Redis running on localhost:6379
+    - Backend virtual environment
 #>
+
+param(
+    [switch]$SkipPrompts,
+    [switch]$Fallback
+)
+
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host "   PACKET SNIFFER" -ForegroundColor Cyan
+Write-Host "============================================================"
+Write-Host ""
 
 # Resolve project root dynamically
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $ProjectRoot
-
-Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "   WINDOW 3: PACKET SNIFFER (Scapy + Fallback)" -ForegroundColor Cyan
-Write-Host "============================================================"
-Write-Host ""
-
 Write-Host "[INFO] Project Root: $ProjectRoot" -ForegroundColor Yellow
 Write-Host ""
 
 # Check for Administrator
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
+if (-NOT ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Warning "Not running as Administrator - packet capture will fail"
     Write-Warning "Please re-run PowerShell as Administrator"
-    Read-Host "Press Enter to continue anyway, or Ctrl+C to exit"
-} else {
-    Write-Host "[OK] Running as Administrator" -ForegroundColor Green
-}
-
-Write-Host ""
-Write-Host "[INFO] Checking prerequisites..." -ForegroundColor Yellow
-
-# Check Npcap
-$npcapPaths = @("C:\Program Files\Npcap", "C:\Program Files (x86)\Npcap")
-$npcapFound = $false
-foreach ($path in $npcapPaths) {
-    if (Test-Path $path) {
-        Write-Host "[OK] Npcap found at $path" -ForegroundColor Green
-        $npcapFound = $true
-        break
+    if (-not $SkipPrompts -and -not $Fallback) {
+        Read-Host "Press Enter to continue anyway, or Ctrl+C to exit"
     }
 }
-if (-not $npcapFound) {
-    Write-Warning "Npcap not found. Install from https://npcap.com/"
-    Write-Warning "IMPORTANT: Check 'Install Npcap in WinPcap API-compatible Mode' during install"
-    Read-Host "Press Enter to continue anyway, or Ctrl+C to exit"
-}
-
-# Verify Python environment
 Write-Host ""
-Write-Host "[INFO] Verifying Python environment..." -ForegroundColor Yellow
-$venvPath = Join-Path $ProjectRoot "backend\.venv"
-$pythonPath = Join-Path $venvPath "Scripts\python.exe"
 
+# Check Python venv
+$pythonPath = "$ProjectRoot\backend\.venv\Scripts\python.exe"
 if (-not (Test-Path $pythonPath)) {
-    Write-Error "Python virtual environment not found at $venvPath"
-    Read-Host "Press Enter to exit"
+    Write-Error "Python virtual environment not found. Run start-backend.ps1 first."
     exit 1
 }
 
 $pyVersion = & $pythonPath --version
 Write-Host "[OK] Python: $pyVersion" -ForegroundColor Green
-
-# Verify Redis
 Write-Host ""
-Write-Host "[INFO] Checking Redis connection..." -ForegroundColor Yellow
-$redisOk = $false
-for ($i = 1; $i -le 10; $i++) {
-    try {
-        $result = & $pythonPath -c "import redis; r = redis.Redis(host='localhost', port=6379, protocol=2); print(r.ping())"
-        if ($result -match "True") {
-            Write-Host "[OK] Redis connection verified" -ForegroundColor Green
-            $redisOk = $true
-            break
-        }
-    } catch { }
-    Start-Sleep -Seconds 1
+
+# Check Npcap
+Write-Host "[INFO] Checking Npcap installation..." -ForegroundColor Yellow
+$npcapPaths = @(
+    "C:\Program Files\Npcap\npcap.dll",
+    "C:\Program Files (x86)\Npcap\npcap.dll",
+    "C:\Windows\System32\Npcap\npcap.dll"
+)
+$npcapFound = $false
+foreach ($path in $npcapPaths) {
+    if (Test-Path $path) {
+        Write-Host "[OK] Npcap found at: $path" -ForegroundColor Green
+        $npcapFound = $true
+        break
+    }
 }
-if (-not $redisOk) {
-    Write-Error "Redis not responding. Start Infrastructure Monitor first!"
-    Read-Host "Press Enter to exit"
+if (-not $npcapFound) {
+    Write-Warning "Npcap not found. Packet capture may fail."
+    Write-Warning "Install from https://npcap.com/ with 'WinPcap API-compatible Mode' checked"
+    if (-not $Fallback) {
+        Write-Host "[INFO] Enabling fallback mode automatically..." -ForegroundColor Yellow
+        $Fallback = $true
+    }
+}
+Write-Host ""
+
+# Verify Redis connectivity
+Write-Host "[INFO] Verifying Redis connectivity..." -ForegroundColor Yellow
+$redisTest = & $pythonPath -c "
+import redis
+try:
+    r = redis.Redis(host='localhost', port=6379, socket_timeout=2, protocol=2)
+    print(r.ping())
+except Exception as e:
+    print(f'FAIL: {e}')
+    exit(1)
+"
+if ($LASTEXITCODE -ne 0 -or $redisTest -notmatch "True") {
+    Write-Error "Redis not accessible. Ensure infrastructure is running."
     exit 1
 }
-
-Write-Host ""
-Write-Host "[INFO] Starting Packet Sniffer (Fallback Mode)..." -ForegroundColor Yellow
-Write-Host "This will capture live network traffic and send to backend" -ForegroundColor Cyan
-Write-Host "Press Ctrl+C to stop" -ForegroundColor Yellow
+Write-Host "[OK] Redis connection verified" -ForegroundColor Green
 Write-Host ""
 
-# Set PYTHONPATH and start the sniffer
+# List interfaces first
+Write-Host "[INFO] Available network interfaces:" -ForegroundColor Yellow
 $env:PYTHONPATH = $ProjectRoot
-Set-Location $ProjectRoot
+& $pythonPath -m backend.sniffer.packet_sniffer --list-interfaces
+Write-Host ""
 
-& $pythonPath -m backend.sniffer.packet_sniffer
+# Start Packet Sniffer
+$fallbackFlag = if ($Fallback) { "--fallback" } else { "" }
+Write-Host "[INFO] Starting packet capture ($fallbackFlag)..." -ForegroundColor Yellow
+Write-Host "[INFO] Press Ctrl+C to stop" -ForegroundColor Yellow
+Write-Host ""
+
+$env:PYTHONPATH = $ProjectRoot
+& $pythonPath -m backend.sniffer.packet_sniffer $fallbackFlag

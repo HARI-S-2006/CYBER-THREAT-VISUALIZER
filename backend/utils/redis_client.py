@@ -9,6 +9,7 @@ import redis.asyncio as redis
 from redis.asyncio import Redis
 
 from backend.config import settings
+from backend.models.network_event import validate_event, NetworkEvent, ThreatEvent, StatsEvent
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,23 @@ class RedisManager:
     async def publish_json(self, channel: str, data: dict) -> int:
         """Publish JSON data to a channel."""
         return await self.publish(channel, data)
+    
+    async def publish_validated(self, channel: str, data: dict, event_type: str = "network") -> tuple[bool, int, Optional[str]]:
+        """
+        Validate and publish an event to a channel.
+        
+        Returns:
+            (success, publish_count, error_message)
+        """
+        # Validate event
+        is_valid, model, error = validate_event(data, event_type)
+        if not is_valid:
+            logger.warning(f"Event validation failed for channel {channel}: {error}")
+            return False, 0, error
+        
+        # Publish validated event
+        count = await self.publish(channel, model.model_dump())
+        return True, count, None
     
     async def subscribe(self, channel: str, callback: Callable[[dict], None]) -> None:
         """Subscribe to a channel with a callback."""

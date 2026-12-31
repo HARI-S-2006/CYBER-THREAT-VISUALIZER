@@ -1,4 +1,4 @@
-<# 
+﻿<# 
 .SYNOPSIS
     Verifies all Cyber Threat Visualizer prerequisites and setup
 .DESCRIPTION
@@ -17,7 +17,7 @@ function Check-Command($name, $command, $required = $true) {
     try {
         $result = & $command 2>&1
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "[OK] $name: $($result.Trim())" -ForegroundColor Green
+            Write-Host "[OK] ${name}: $($result.Trim())" -ForegroundColor Green
             return $true
         } else {
             throw "Command failed"

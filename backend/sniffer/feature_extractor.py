@@ -1,6 +1,7 @@
 """Feature extraction from raw network packets."""
 import time
 import statistics
+import math
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import Optional
@@ -58,6 +59,7 @@ class PacketInfo:
     length: int
     tcp_flags: str = ""
     ttl: int = 0
+    payload: bytes = b""
 
 
 @dataclass
@@ -76,17 +78,28 @@ class FlowFeatures:
     bwd_packets: int = 0
     bwd_bytes: int = 0
     
-    # Timing
+    # Timing (overall)
     inter_arrival_times: list[float] = field(default_factory=list)
     last_packet_time: float = 0
+    
+    # Timing per direction
+    fwd_inter_arrival_times: list[float] = field(default_factory=list)
+    bwd_inter_arrival_times: list[float] = field(default_factory=list)
+    fwd_last_packet_time: float = 0
+    bwd_last_packet_time: float = 0
     
     # Packet sizes
     packet_sizes: list[int] = field(default_factory=list)
     fwd_packet_sizes: list[int] = field(default_factory=list)
     bwd_packet_sizes: list[int] = field(default_factory=list)
     
-    # TCP flags
-    tcp_flags: Counter = field(default_factory=Counter)
+    # Payload for entropy calculation
+    fwd_payloads: list[bytes] = field(default_factory=list)
+    bwd_payloads: list[bytes] = field(default_factory=list)
+    
+    # TCP flags per direction
+    fwd_tcp_flags: Counter = field(default_factory=Counter)
+    bwd_tcp_flags: Counter = field(default_factory=Counter)
     
     # Protocol
     protocols: Counter = field(default_factory=Counter)
@@ -102,7 +115,7 @@ class FlowFeatures:
         """Add a packet to this flow."""
         now = pkt_info.timestamp
         
-        # Timing
+        # Overall timing
         if self.last_packet_time > 0:
             self.inter_arrival_times.append(now - self.last_packet_time)
         self.last_packet_time = now
@@ -117,26 +130,95 @@ class FlowFeatures:
             self.fwd_packets += 1
             self.fwd_bytes += pkt_info.length
             self.fwd_packet_sizes.append(pkt_info.length)
+            if pkt_info.payload:
+                self.fwd_payloads.append(pkt_info.payload)
+            
+            # Forward timing
+            if self.fwd_last_packet_time > 0:
+                self.fwd_inter_arrival_times.append(now - self.fwd_last_packet_time)
+            self.fwd_last_packet_time = now
+            
+            # Forward TCP flags
+            if pkt_info.tcp_flags:
+                self.fwd_tcp_flags[pkt_info.tcp_flags] += 1
         else:
             self.bwd_packets += 1
             self.bwd_bytes += pkt_info.length
             self.bwd_packet_sizes.append(pkt_info.length)
-        
-        # TCP flags
-        if pkt_info.tcp_flags:
-            self.tcp_flags[pkt_info.tcp_flags] += 1
+            if pkt_info.payload:
+                self.bwd_payloads.append(pkt_info.payload)
+            
+            # Backward timing
+            if self.bwd_last_packet_time > 0:
+                self.bwd_inter_arrival_times.append(now - self.bwd_last_packet_time)
+            self.bwd_last_packet_time = now
+            
+            # Backward TCP flags
+            if pkt_info.tcp_flags:
+                self.bwd_tcp_flags[pkt_info.tcp_flags] += 1
         
         self.last_time = now
+    
+    @staticmethod
+    def _calculate_entropy(data: bytes) -> float:
+        """Calculate Shannon entropy of byte data."""
+        if not data:
+            return 0.0
+        freq = Counter(data)
+        entropy = 0.0
+        data_len = len(data)
+        for count in freq.values():
+            p = count / data_len
+            entropy -= p * math.log2(p)
+        return entropy
+    
+    @staticmethod
+    def _get_protocol_encoded(protocol: str) -> int:
+        """Encode protocol to numeric value."""
+        return {"TCP": 6, "UDP": 17, "ICMP": 1}.get(protocol, 0)
+    
+    @staticmethod
+    def _get_port_category(port: int) -> int:
+        """Categorize port: 0=well-known(<1024), 1=registered(1024-49151), 2=dynamic(>49151)."""
+        if port < 1024:
+            return 0
+        elif port < 49152:
+            return 1
+        else:
+            return 2
+    
+    def _compute_tcp_flag_features(self, flags_counter: Counter) -> dict:
+        """Compute TCP flag ratios from a counter."""
+        total = sum(flags_counter.values())
+        if total == 0:
+            return {
+                "syn": 0, "ack": 0, "fin": 0, "rst": 0, "psh": 0
+            }
+        return {
+            "syn": flags_counter.get('S', 0) / total,
+            "ack": flags_counter.get('A', 0) / total,
+            "fin": flags_counter.get('F', 0) / total,
+            "rst": flags_counter.get('R', 0) / total,
+            "psh": flags_counter.get('P', 0) / total,
+        }
+    
+    def _compute_payload_entropy(self, payloads: list[bytes]) -> float:
+        """Compute average payload entropy."""
+        if not payloads:
+            return 0.0
+        entropies = [self._calculate_entropy(p) for p in payloads if p]
+        return statistics.mean(entropies) if entropies else 0.0
     
     def compute_features(self) -> dict:
         """Compute ML-ready features from aggregated data."""
         duration = self.last_time - self.start_time if self.last_time > self.start_time else 0.001
+        duration_ms = duration * 1000
         
         # Basic rates
         packet_rate = self.packet_count / duration
         byte_rate = self.byte_count / duration
         
-        # Packet size stats
+        # Overall packet size stats
         if self.packet_sizes:
             avg_pkt_size = statistics.mean(self.packet_sizes)
             std_pkt_size = statistics.stdev(self.packet_sizes) if len(self.packet_sizes) > 1 else 0
@@ -145,7 +227,7 @@ class FlowFeatures:
         else:
             avg_pkt_size = std_pkt_size = min_pkt_size = max_pkt_size = 0
         
-        # Inter-arrival stats
+        # Overall inter-arrival stats
         if self.inter_arrival_times:
             avg_iat = statistics.mean(self.inter_arrival_times)
             std_iat = statistics.stdev(self.inter_arrival_times) if len(self.inter_arrival_times) > 1 else 0
@@ -154,37 +236,52 @@ class FlowFeatures:
         else:
             avg_iat = std_iat = min_iat = max_iat = 0
         
-        # TCP flag ratios
-        total_tcp = sum(self.tcp_flags.values())
-        if total_tcp > 0:
-            syn_ratio = self.tcp_flags.get('S', 0) / total_tcp
-            ack_ratio = self.tcp_flags.get('A', 0) / total_tcp
-            fin_ratio = self.tcp_flags.get('F', 0) / total_tcp
-            rst_ratio = self.tcp_flags.get('R', 0) / total_tcp
-            psh_ratio = self.tcp_flags.get('P', 0) / total_tcp
-            urg_ratio = self.tcp_flags.get('U', 0) / total_tcp
+        # Forward IAT stats
+        if self.fwd_inter_arrival_times:
+            iat_fwd_mean = statistics.mean(self.fwd_inter_arrival_times) * 1000  # ms
+            iat_fwd_std = statistics.stdev(self.fwd_inter_arrival_times) * 1000 if len(self.fwd_inter_arrival_times) > 1 else 0
         else:
-            syn_ratio = ack_ratio = fin_ratio = rst_ratio = psh_ratio = urg_ratio = 0
+            iat_fwd_mean = iat_fwd_std = 0
+        
+        # Backward IAT stats
+        if self.bwd_inter_arrival_times:
+            iat_bwd_mean = statistics.mean(self.bwd_inter_arrival_times) * 1000  # ms
+            iat_bwd_std = statistics.stdev(self.bwd_inter_arrival_times) * 1000 if len(self.bwd_inter_arrival_times) > 1 else 0
+        else:
+            iat_bwd_mean = iat_bwd_std = 0
+        
+        # Forward packet size stats
+        if self.fwd_packet_sizes:
+            pkt_len_fwd_mean = statistics.mean(self.fwd_packet_sizes)
+            pkt_len_fwd_std = statistics.stdev(self.fwd_packet_sizes) if len(self.fwd_packet_sizes) > 1 else 0
+        else:
+            pkt_len_fwd_mean = pkt_len_fwd_std = 0
+        
+        # Backward packet size stats
+        if self.bwd_packet_sizes:
+            pkt_len_bwd_mean = statistics.mean(self.bwd_packet_sizes)
+            pkt_len_bwd_std = statistics.stdev(self.bwd_packet_sizes) if len(self.bwd_packet_sizes) > 1 else 0
+        else:
+            pkt_len_bwd_mean = pkt_len_bwd_std = 0
+        
+        # TCP flag features per direction
+        fwd_tcp = self._compute_tcp_flag_features(self.fwd_tcp_flags)
+        bwd_tcp = self._compute_tcp_flag_features(self.bwd_tcp_flags)
+        
+        # Payload entropy per direction
+        payload_entropy_fwd_mean = self._compute_payload_entropy(self.fwd_payloads)
+        payload_entropy_bwd_mean = self._compute_payload_entropy(self.bwd_payloads)
+        
+        # Protocol encoding
+        protocol_encoded = self._get_protocol_encoded(self.flow_key.protocol)
+        
+        # Port categories
+        src_port_category = self._get_port_category(self.flow_key.src_port)
+        dst_port_category = self._get_port_category(self.flow_key.dst_port)
         
         # Direction ratios
         fwd_pkt_ratio = self.fwd_packets / self.packet_count if self.packet_count > 0 else 0
         fwd_byte_ratio = self.fwd_bytes / self.byte_count if self.byte_count > 0 else 0
-        
-        # Forward/backward packet size stats
-        if self.fwd_packet_sizes:
-            fwd_avg_size = statistics.mean(self.fwd_packet_sizes)
-            fwd_std_size = statistics.stdev(self.fwd_packet_sizes) if len(self.fwd_packet_sizes) > 1 else 0
-        else:
-            fwd_avg_size = fwd_std_size = 0
-            
-        if self.bwd_packet_sizes:
-            bwd_avg_size = statistics.mean(self.bwd_packet_sizes)
-            bwd_std_size = statistics.stdev(self.bwd_packet_sizes) if len(self.bwd_packet_sizes) > 1 else 0
-        else:
-            bwd_avg_size = bwd_std_size = 0
-        
-        # Unique destination ports (for port scan detection)
-        # This would need port tracking - simplified here
         
         return {
             # Flow identification
@@ -198,6 +295,7 @@ class FlowFeatures:
             "start_time": self.start_time,
             "last_time": self.last_time,
             "duration": duration,
+            "duration_ms": duration_ms,
             
             # Volume
             "packet_count": self.packet_count,
@@ -211,37 +309,76 @@ class FlowFeatures:
             "packet_rate": packet_rate,
             "byte_rate": byte_rate,
             
-            # Packet sizes
+            # Overall packet sizes (legacy)
             "avg_packet_size": avg_pkt_size,
             "std_packet_size": std_pkt_size,
             "min_packet_size": min_pkt_size,
             "max_packet_size": max_pkt_size,
             
-            # Inter-arrival times
+            # Overall inter-arrival times (legacy)
             "avg_iat": avg_iat,
             "std_iat": std_iat,
             "min_iat": min_iat,
             "max_iat": max_iat,
             
-            # Direction
+            # ML-specific features (matching FEATURE_COLUMNS)
+            "packets_fwd": self.fwd_packets,
+            "packets_bwd": self.bwd_packets,
+            "bytes_fwd": self.fwd_bytes,
+            "bytes_bwd": self.bwd_bytes,
+            
+            # IAT per direction (ms)
+            "iat_fwd_mean": iat_fwd_mean,
+            "iat_fwd_std": iat_fwd_std,
+            "iat_bwd_mean": iat_bwd_mean,
+            "iat_bwd_std": iat_bwd_std,
+            
+            # Packet length per direction
+            "pkt_len_fwd_mean": pkt_len_fwd_mean,
+            "pkt_len_fwd_std": pkt_len_fwd_std,
+            "pkt_len_bwd_mean": pkt_len_bwd_mean,
+            "pkt_len_bwd_std": pkt_len_bwd_std,
+            
+            # TCP flags per direction
+            "tcp_syn_fwd": fwd_tcp["syn"],
+            "tcp_ack_fwd": fwd_tcp["ack"],
+            "tcp_fin_fwd": fwd_tcp["fin"],
+            "tcp_rst_fwd": fwd_tcp["rst"],
+            "tcp_psh_fwd": fwd_tcp["psh"],
+            "tcp_syn_bwd": bwd_tcp["syn"],
+            "tcp_ack_bwd": bwd_tcp["ack"],
+            "tcp_fin_bwd": bwd_tcp["fin"],
+            "tcp_rst_bwd": bwd_tcp["rst"],
+            "tcp_psh_bwd": bwd_tcp["psh"],
+            
+            # Payload entropy per direction
+            "payload_entropy_fwd_mean": payload_entropy_fwd_mean,
+            "payload_entropy_bwd_mean": payload_entropy_bwd_mean,
+            
+            # Protocol & port encoding
+            "protocol_encoded": protocol_encoded,
+            "src_port_category": src_port_category,
+            "dst_port_category": dst_port_category,
+            
+            # Legacy TCP flag ratios (overall)
+            "syn_ratio": fwd_tcp["syn"] + bwd_tcp["syn"],
+            "ack_ratio": fwd_tcp["ack"] + bwd_tcp["ack"],
+            "fin_ratio": fwd_tcp["fin"] + bwd_tcp["fin"],
+            "rst_ratio": fwd_tcp["rst"] + bwd_tcp["rst"],
+            "psh_ratio": fwd_tcp["psh"] + bwd_tcp["psh"],
+            "urg_ratio": 0,  # Not tracked separately
+            
+            # Legacy direction ratios
             "fwd_packet_ratio": fwd_pkt_ratio,
             "fwd_byte_ratio": fwd_byte_ratio,
-            "fwd_avg_size": fwd_avg_size,
-            "fwd_std_size": fwd_std_size,
-            "bwd_avg_size": bwd_avg_size,
-            "bwd_std_size": bwd_std_size,
-            
-            # TCP flags
-            "syn_ratio": syn_ratio,
-            "ack_ratio": ack_ratio,
-            "fin_ratio": fin_ratio,
-            "rst_ratio": rst_ratio,
-            "psh_ratio": psh_ratio,
-            "urg_ratio": urg_ratio,
+            "fwd_avg_size": pkt_len_fwd_mean,
+            "fwd_std_size": pkt_len_fwd_std,
+            "bwd_avg_size": pkt_len_bwd_mean,
+            "bwd_std_size": pkt_len_bwd_std,
             
             # Protocol distribution
             "protocol_distribution": dict(self.protocols),
-            "tcp_flag_distribution": dict(self.tcp_flags),
+            "tcp_flag_distribution": dict(self.fwd_tcp_flags) | dict(self.bwd_tcp_flags),
             
             # GeoIP (will be filled in later)
             "src_lat": getattr(self.src_geo, 'latitude', 0.0) if self.src_geo else 0.0,
@@ -281,6 +418,7 @@ class FlowTracker:
             src_port = 0
             dst_port = 0
             tcp_flags = ""
+            payload = b""
             
             if TCP in pkt:
                 protocol = "TCP"
@@ -288,11 +426,15 @@ class FlowTracker:
                 src_port = tcp_layer.sport
                 dst_port = tcp_layer.dport
                 tcp_flags = self._get_tcp_flags(tcp_layer.flags)
+                if hasattr(tcp_layer, 'payload') and tcp_layer.payload:
+                    payload = bytes(tcp_layer.payload)
             elif UDP in pkt:
                 protocol = "UDP"
                 udp_layer = pkt[UDP]
                 src_port = udp_layer.sport
                 dst_port = udp_layer.dport
+                if hasattr(udp_layer, 'payload') and udp_layer.payload:
+                    payload = bytes(udp_layer.payload)
             elif ICMP in pkt:
                 protocol = "ICMP"
                 src_port = 0
@@ -312,7 +454,8 @@ class FlowTracker:
                 protocol=protocol,
                 length=length,
                 tcp_flags=tcp_flags,
-                ttl=ttl
+                ttl=ttl,
+                payload=payload
             )
             
             # Create flow key
@@ -352,7 +495,9 @@ class FlowTracker:
             return flow
             
         except Exception as e:
-            # Silently ignore parsing errors
+            # Log parsing errors for debugging
+            import logging
+            logging.getLogger(__name__).debug(f"Packet processing error: {e}")
             return None
     
     @staticmethod

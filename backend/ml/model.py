@@ -52,7 +52,7 @@ except ImportError:
     logging.warning("Redis not available. Real-time streaming disabled.")
 
 
-# Feature columns for the ML model
+# Feature columns for the ML model - must match FlowFeatures.compute_features() output
 FEATURE_COLUMNS = [
     "duration_ms",
     "packets_fwd", "packets_bwd",
@@ -67,6 +67,43 @@ FEATURE_COLUMNS = [
     "protocol_encoded",
     "src_port_category", "dst_port_category"
 ]
+
+# Verify feature column count matches expectation
+assert len(FEATURE_COLUMNS) == 28, f"Expected 28 features, got {len(FEATURE_COLUMNS)}"
+
+# Feature mapping from FlowFeatures output to ML model input
+# FlowFeatures.compute_features() produces these keys that map to FEATURE_COLUMNS:
+FEATURE_ALIASES = {
+    # Direct mappings (same name)
+    "duration_ms": "duration_ms",
+    "packets_fwd": "packets_fwd",
+    "packets_bwd": "packets_bwd",
+    "bytes_fwd": "bytes_fwd",
+    "bytes_bwd": "bytes_bwd",
+    "iat_fwd_mean": "iat_fwd_mean",
+    "iat_fwd_std": "iat_fwd_std",
+    "iat_bwd_mean": "iat_bwd_mean",
+    "iat_bwd_std": "iat_bwd_std",
+    "pkt_len_fwd_mean": "pkt_len_fwd_mean",
+    "pkt_len_fwd_std": "pkt_len_fwd_std",
+    "pkt_len_bwd_mean": "pkt_len_bwd_mean",
+    "pkt_len_bwd_std": "pkt_len_bwd_std",
+    "tcp_syn_fwd": "tcp_syn_fwd",
+    "tcp_ack_fwd": "tcp_ack_fwd",
+    "tcp_fin_fwd": "tcp_fin_fwd",
+    "tcp_rst_fwd": "tcp_rst_fwd",
+    "tcp_psh_fwd": "tcp_psh_fwd",
+    "tcp_syn_bwd": "tcp_syn_bwd",
+    "tcp_ack_bwd": "tcp_ack_bwd",
+    "tcp_fin_bwd": "tcp_fin_bwd",
+    "tcp_rst_bwd": "tcp_rst_bwd",
+    "tcp_psh_bwd": "tcp_psh_bwd",
+    "payload_entropy_fwd_mean": "payload_entropy_fwd_mean",
+    "payload_entropy_bwd_mean": "payload_entropy_bwd_mean",
+    "protocol_encoded": "protocol_encoded",
+    "src_port_category": "src_port_category",
+    "dst_port_category": "dst_port_category",
+}
 
 ATTACK_LABELS = [
     "BENIGN",
@@ -137,12 +174,59 @@ class IsolationForestDetector(BaseDetector):
         self.is_fitted = False
 
     def _extract_features(self, flow_dict: Dict) -> np.ndarray:
+        """Extract feature vector from flow dict matching FEATURE_COLUMNS order."""
         features = []
         for col in self.config.feature_columns:
+            # Try direct key first
             val = flow_dict.get(col, 0)
+            
+            # Handle legacy dict values (protocol_distribution, tcp_flag_distribution)
             if isinstance(val, dict):
-                val = sum(val.values())
-            features.append(float(val))
+                val = sum(val.values()) if val else 0
+            
+            # If still 0/missing, try common aliases from FlowFeatures
+            if val == 0 or val is None:
+                aliases = {
+                    "duration_ms": ["duration_ms"],
+                    "packets_fwd": ["packets_fwd", "fwd_packets"],
+                    "packets_bwd": ["packets_bwd", "bwd_packets"],
+                    "bytes_fwd": ["bytes_fwd", "fwd_bytes"],
+                    "bytes_bwd": ["bytes_bwd", "bwd_bytes"],
+                    "iat_fwd_mean": ["iat_fwd_mean"],
+                    "iat_fwd_std": ["iat_fwd_std"],
+                    "iat_bwd_mean": ["iat_bwd_mean"],
+                    "iat_bwd_std": ["iat_bwd_std"],
+                    "pkt_len_fwd_mean": ["pkt_len_fwd_mean", "fwd_avg_size"],
+                    "pkt_len_fwd_std": ["pkt_len_fwd_std", "fwd_std_size"],
+                    "pkt_len_bwd_mean": ["pkt_len_bwd_mean", "bwd_avg_size"],
+                    "pkt_len_bwd_std": ["pkt_len_bwd_std", "bwd_std_size"],
+                    "tcp_syn_fwd": ["tcp_syn_fwd"],
+                    "tcp_ack_fwd": ["tcp_ack_fwd"],
+                    "tcp_fin_fwd": ["tcp_fin_fwd"],
+                    "tcp_rst_fwd": ["tcp_rst_fwd"],
+                    "tcp_psh_fwd": ["tcp_psh_fwd"],
+                    "tcp_syn_bwd": ["tcp_syn_bwd"],
+                    "tcp_ack_bwd": ["tcp_ack_bwd"],
+                    "tcp_fin_bwd": ["tcp_fin_bwd"],
+                    "tcp_rst_bwd": ["tcp_rst_bwd"],
+                    "tcp_psh_bwd": ["tcp_psh_bwd"],
+                    "payload_entropy_fwd_mean": ["payload_entropy_fwd_mean"],
+                    "payload_entropy_bwd_mean": ["payload_entropy_bwd_mean"],
+                    "protocol_encoded": ["protocol_encoded"],
+                    "src_port_category": ["src_port_category"],
+                    "dst_port_category": ["dst_port_category"],
+                }
+                
+                if col in aliases:
+                    for alias in aliases[col]:
+                        if alias in flow_dict and flow_dict[alias] != 0:
+                            val = flow_dict[alias]
+                            break
+            
+            try:
+                features.append(float(val))
+            except (ValueError, TypeError):
+                features.append(0.0)
         return np.array(features).reshape(1, -1)
 
     def fit(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> 'IsolationForestDetector':
@@ -530,20 +614,63 @@ class AnomalyDetector:
         self.is_fitted = False
 
     def _extract_features(self, flow_dict: Dict) -> np.ndarray:
+        """Extract feature vector from flow dict matching FEATURE_COLUMNS order.
+        
+        Handles mapping from FlowFeatures.compute_features() output to ML model input.
+        """
         features = []
         for col in self.config.feature_columns:
+            # Try direct key first
             val = flow_dict.get(col, 0)
+            
+            # Handle legacy dict values (protocol_distribution, tcp_flag_distribution)
             if isinstance(val, dict):
-                tcp_map = {"SYN": 0, "ACK": 1, "FIN": 2, "RST": 3, "PSH": 4}
-                if "tcp_" in col and "_fwd" in col:
-                    flag = col.replace("tcp_", "").replace("_fwd", "").upper()
-                    val = flow_dict.get("tcp_flags_fwd", {}).get(flag, 0)
-                elif "tcp_" in col and "_bwd" in col:
-                    flag = col.replace("tcp_", "").replace("_bwd", "").upper()
-                    val = flow_dict.get("tcp_flags_bwd", {}).get(flag, 0)
-                else:
-                    val = sum(val.values()) if isinstance(val, dict) else 0
-            features.append(float(val))
+                val = sum(val.values()) if val else 0
+            
+            # If still 0/missing, try common aliases from FlowFeatures output
+            if val == 0 or val is None:
+                # Check for alternative key names used by FlowFeatures
+                aliases = {
+                    "duration_ms": ["duration_ms"],
+                    "packets_fwd": ["packets_fwd", "fwd_packets"],
+                    "packets_bwd": ["packets_bwd", "bwd_packets"],
+                    "bytes_fwd": ["bytes_fwd", "fwd_bytes"],
+                    "bytes_bwd": ["bytes_bwd", "bwd_bytes"],
+                    "iat_fwd_mean": ["iat_fwd_mean"],
+                    "iat_fwd_std": ["iat_fwd_std"],
+                    "iat_bwd_mean": ["iat_bwd_mean"],
+                    "iat_bwd_std": ["iat_bwd_std"],
+                    "pkt_len_fwd_mean": ["pkt_len_fwd_mean", "fwd_avg_size"],
+                    "pkt_len_fwd_std": ["pkt_len_fwd_std", "fwd_std_size"],
+                    "pkt_len_bwd_mean": ["pkt_len_bwd_mean", "bwd_avg_size"],
+                    "pkt_len_bwd_std": ["pkt_len_bwd_std", "bwd_std_size"],
+                    "tcp_syn_fwd": ["tcp_syn_fwd"],
+                    "tcp_ack_fwd": ["tcp_ack_fwd"],
+                    "tcp_fin_fwd": ["tcp_fin_fwd"],
+                    "tcp_rst_fwd": ["tcp_rst_fwd"],
+                    "tcp_psh_fwd": ["tcp_psh_fwd"],
+                    "tcp_syn_bwd": ["tcp_syn_bwd"],
+                    "tcp_ack_bwd": ["tcp_ack_bwd"],
+                    "tcp_fin_bwd": ["tcp_fin_bwd"],
+                    "tcp_rst_bwd": ["tcp_rst_bwd"],
+                    "tcp_psh_bwd": ["tcp_psh_bwd"],
+                    "payload_entropy_fwd_mean": ["payload_entropy_fwd_mean"],
+                    "payload_entropy_bwd_mean": ["payload_entropy_bwd_mean"],
+                    "protocol_encoded": ["protocol_encoded"],
+                    "src_port_category": ["src_port_category"],
+                    "dst_port_category": ["dst_port_category"],
+                }
+                
+                if col in aliases:
+                    for alias in aliases[col]:
+                        if alias in flow_dict and flow_dict[alias] != 0:
+                            val = flow_dict[alias]
+                            break
+            
+            try:
+                features.append(float(val))
+            except (ValueError, TypeError):
+                features.append(0.0)
         return np.array(features).reshape(1, -1)
 
     def fit(self, X: np.ndarray, y: Optional[np.ndarray] = None) -> 'AnomalyDetector':
@@ -582,16 +709,22 @@ class AnomalyDetector:
         if flow_dict.get("packet_rate", 0) > 5000:
             return "DDoS"
         
-        # SYN Flood
-        if flow_dict.get("syn_ratio", 0) > 0.8 and flow_dict.get("packet_rate", 0) > 100:
+        # SYN Flood - use new per-direction TCP flag features
+        syn_fwd = flow_dict.get("tcp_syn_fwd", 0)
+        syn_bwd = flow_dict.get("tcp_syn_bwd", 0)
+        total_syn_ratio = syn_fwd + syn_bwd
+        if total_syn_ratio > 0.8 and flow_dict.get("packet_rate", 0) > 100:
             return "SYN_FLOOD"
         
-        # Port Scan
+        # Port Scan - use avg_packet_size from FlowFeatures
         if flow_dict.get("avg_packet_size", 1500) < 100 and flow_dict.get("packet_rate", 0) > 50:
             return "PORT_SCAN"
         
-        # UDP Flood
-        if flow_dict.get("protocol_udp", 0) > flow_dict.get("protocol_tcp", 0) * 2:
+        # UDP Flood - check protocol distribution
+        proto_dist = flow_dict.get("protocol_distribution", {})
+        udp_count = proto_dist.get("UDP", 0)
+        tcp_count = proto_dist.get("TCP", 0)
+        if udp_count > tcp_count * 2:
             if flow_dict.get("packet_rate", 0) > 100:
                 return "UDP_FLOOD"
         
@@ -604,7 +737,7 @@ class AnomalyDetector:
         if flow_dict.get("fwd_byte_ratio", 0) > 0.9 and flow_dict.get("byte_count", 0) > 10_000_000:
             return "DATA_EXFILTRATION"
         
-        # C2 Beaconing
+        # C2 Beaconing - use IAT std deviation
         if flow_dict.get("std_iat", 0) < 0.1 and flow_dict.get("avg_iat", 0) > 1:
             return "C2_BEACONING"
         

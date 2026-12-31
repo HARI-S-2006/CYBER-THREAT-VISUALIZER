@@ -3,11 +3,28 @@
 
 import sys
 import time
-sys.path.insert(0, 'C:\\Users\\shari\\cyber-threat-visualizer\\backend')
+import os
+import asyncio
+from pathlib import Path
+
+# Add PROJECT ROOT to path (parent of backend) - MUST be before any backend imports
+PROJECT_ROOT = Path(__file__).parent.parent
+PROJECT_ROOT = PROJECT_ROOT.resolve()  # Get absolute path
+os.environ['PYTHONPATH'] = str(PROJECT_ROOT) + os.pathsep + os.environ.get('PYTHONPATH', '')
+sys.path.insert(0, str(PROJECT_ROOT))
+
+# BACKEND_DIR for convenience
+BACKEND_DIR = PROJECT_ROOT / "backend"
+
+# Import backend modules after path setup - MUST be at module level for asyncio.run to work
+from features.feature_extractor import FeatureExtractionEngine
+from model.anomaly_detector import OnlineAnomalyDetector, generate_synthetic_data
+from capture.capture_manager import list_interfaces
+from streaming.stream_manager import UnifiedStreamManager as RedisStreamManager, StreamConfig, ThreatAggregator, create_app
+
 
 def test_feature_extraction():
     print("=== Testing Feature Extraction ===")
-    from features.feature_extractor import FeatureExtractionEngine
     
     engine = FeatureExtractionEngine(redis_url='redis://localhost:6379', export_interval=10.0)
     
@@ -35,11 +52,13 @@ def test_feature_extraction():
     print(f"  Engine stats: {stats}")
     return True
 
+
 def test_anomaly_detection():
     print("\n=== Testing Anomaly Detection ===")
-    from model.anomaly_detector import OnlineAnomalyDetector, generate_synthetic_data
     
-    detector = OnlineAnomalyDetector('backend/models/isolation_forest.pkl', redis_url='redis://localhost:6379')
+    # Use the correct model path format (absolute path)
+    model_path = BACKEND_DIR / "ml" / "models" / "isolation_forest.pkl"
+    detector = OnlineAnomalyDetector(str(model_path), redis_url='redis://localhost:6379')
     
     test_flow = {
         "flow_id": "test-flow-1",
@@ -91,9 +110,9 @@ def test_anomaly_detection():
     print(f"  Detector stats: {stats}")
     return True
 
+
 def test_capture_manager():
     print("\n=== Testing Capture Manager (interface listing) ===")
-    from capture.capture_manager import list_interfaces
     
     interfaces = list_interfaces()
     print(f"  Available interfaces: {len(interfaces)}")
@@ -101,21 +120,17 @@ def test_capture_manager():
         print(f"    {iface}")
     return True
 
+
 def test_streaming():
     print("\n=== Testing Streaming (Redis connectivity) ===")
-    import asyncio
-    import sys
-    sys.path.insert(0, 'C:\\Users\\shari\\cyber-threat-visualizer\\backend')
     
     async def test_async_streaming():
-        from streaming.stream_manager import RedisStreamManager, StreamConfig
-        
         config = StreamConfig()
         manager = RedisStreamManager(config)
-        
         try:
             await manager.connect()
-            print(f"  Redis connection: OK (mode: {'streams' if manager._use_streams else 'lists_fallback'})")
+            mode = "streams" if manager.config.broker_type == "redis" else "kafka"
+            print(f"  Redis connection: OK (mode: {mode})")
             
             # Test publish
             test_data = {'field1': 'value1', 'field2': 'value2', 'test': True}
@@ -140,6 +155,7 @@ def test_streaming():
     
     try:
         result = asyncio.run(test_async_streaming())
+        print(f"RESULT: {'PASS' if result else 'FAIL'}")
         return result
     except Exception as e:
         print(f"  Async streaming error: {e}")
@@ -147,15 +163,23 @@ def test_streaming():
         traceback.print_exc()
         return False
 
+
 def test_api_imports():
     print("\n=== Testing API Imports ===")
+    
     try:
-        from streaming.stream_manager import RedisStreamManager, ThreatAggregator, create_app
+        # These are already imported at module level
+        _ = RedisStreamManager
+        _ = ThreatAggregator
+        _ = create_app
         print("  Streaming imports: OK")
         return True
     except Exception as e:
         print(f"  Import error: {e}")
+        import traceback
+        traceback.print_exc()
         return False
+
 
 def main():
     print("=" * 60)
@@ -186,6 +210,7 @@ def main():
     else:
         print("\nSOME TESTS FAILED!")
         return 1
+
 
 if __name__ == "__main__":
     sys.exit(main())
