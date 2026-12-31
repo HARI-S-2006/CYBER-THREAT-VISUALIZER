@@ -4,16 +4,23 @@ import json
 import random
 import uuid
 import argparse
-import redis
+import asyncio
+
+# Add backend to path for imports
+sys.path.insert(0, r'C:\Users\shari\cyber-threat-visualizer')
+from backend.utils.redis_client import redis_manager
+
 
 def generate_random_ip():
     return f"{random.randint(1, 255)}.{random.randint(1, 255)}.{random.randint(1, 255)}.{random.randint(1, 255)}"
+
 
 def generate_coordinates():
     # Random lat/lon
     return random.uniform(-90, 90), random.uniform(-180, 180)
 
-def main():
+
+async def main():
     parser = argparse.ArgumentParser(description="Mock DDoS Traffic Generator for Cyber Threat Visualizer UI")
     parser.add_argument("--redis", default="redis://localhost:6379/0", help="Redis URL")
     parser.add_argument("--rate", type=int, default=10, help="Events per second")
@@ -28,39 +35,39 @@ def main():
         default="syn",
         help="Attack type",
     )
-    
+
     args = parser.parse_args()
-    
+
     print(f"Connecting to Redis at {args.redis}...")
     try:
-        r = redis.from_url(args.redis, protocol=2)
-        r.ping()
+        await redis_manager.connect()
+        await redis_manager.ping()
         print("Connected to Redis successfully.")
     except Exception as e:
         print(f"Failed to connect to Redis: {e}")
         sys.exit(1)
-        
+
     print(f"Starting {args.type.upper()} flood simulation for {args.duration} seconds at {args.rate} msgs/sec...")
-    
+
     end_time = time.time() + args.duration
     target_ip = "192.168.1.100"
-    target_lat, target_lon = 40.7128, -74.0060 # NYC
-    
+    target_lat, target_lon = 40.7128, -74.0060  # NYC
+
     msg_count = 0
     delay = 1.0 / args.rate
-    
+
     port_scan_current = 1
-    
+
     try:
         while time.time() < end_time:
             now = time.time()
             src_ip = generate_random_ip()
             src_lat, src_lon = generate_coordinates()
-            
+
             dst_port = 443
             protocol = "TCP"
             threat_type = f"{args.type.upper()}_FLOOD"
-            
+
             if args.type == "http":
                 dst_port = 80
             elif args.type == "udp":
@@ -81,7 +88,7 @@ def main():
             elif args.type == "normal":
                 dst_port = random.choice([80, 443, 53, 8080])
                 threat_type = "NORMAL"
-            
+
             # Generate Flow Feature
             flow = {
                 "flow_id": str(uuid.uuid4()),
@@ -96,10 +103,13 @@ def main():
                 "source_mode": "SYNTHETIC",
                 "is_baseline": args.type == "normal",
             }
-            r.publish("network:features", json.dumps(flow))
-            
+            # Publish to pub/sub for real-time processing
+            await redis_manager.publish_json("network:features", flow)
+            # Add to stream for features endpoint
+            await redis_manager.xadd("network:features", {"data": json.dumps(flow)}, maxlen=10000)
+
             # Generate Threat (skip for normal baseline traffic)
-            if args.type != "normal" and random.random() > 0.3: # 70% of traffic is flagged as anomalous
+            if args.type != "normal" and random.random() > 0.3:  # 70% of traffic is flagged as anomalous
                 threat = {
                     "anomaly": True,
                     "threat_type": threat_type,
@@ -115,8 +125,11 @@ def main():
                     "features": flow,
                     "source_mode": "SYNTHETIC"
                 }
-                r.publish("network:threats", json.dumps(threat))
-            
+                # Publish to pub/sub for real-time WebSocket clients
+                await redis_manager.publish_json("network:threats", threat)
+                # Add to stream for historical queries and stats
+                await redis_manager.xadd("network:threats", {"data": json.dumps(threat)}, maxlen=10000)
+
             # Generate Stats update occasionally
             if msg_count % 10 == 0:
                 stats = {
@@ -125,15 +138,31 @@ def main():
                     "active_flows": random.randint(100, 500),
                     "timestamp": now
                 }
-                r.publish("network:stats", json.dumps(stats))
-                
+                await redis_manager.publish_json("network:stats", stats)
+                # Also add to stream for stats endpoint
+                await redis_manager.xadd("network:stats", {"data": json.dumps(stats)}, maxlen=10000)
+                # Update system stats key
+                system_stats = {
+                    "packets_per_sec": args.rate,
+                    "total_packets": msg_count,
+                    "features_extracted": msg_count,
+                    "active_flows": random.randint(100, 500),
+                    "threats_detected": int(msg_count * 0.7),  # 70% flagged as threats
+                    "anomaly_rate": 0.7
+                }
+                await redis_manager.set("system:stats", json.dumps(system_stats))
+
             msg_count += 1
-            time.sleep(delay)
-            
+            await asyncio.sleep(delay)
+
     except KeyboardInterrupt:
         print("\nSimulation stopped by user.")
-        
+
+    finally:
+        await redis_manager.disconnect()
+
     print(f"\nSimulation complete. Sent {msg_count} events.")
 
+
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

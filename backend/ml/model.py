@@ -815,7 +815,9 @@ class AnomalyDetectionService:
         self._buffer_lock = asyncio.Lock()
     
     async def initialize(self) -> None:
-        model_path = Path("ml/models/anomaly_detector.pkl")
+        # Use absolute path based on project root
+        project_root = Path(__file__).parent.parent.parent
+        model_path = project_root / "ml" / "models" / "anomaly_detector.pkl"
         model_path.parent.mkdir(parents=True, exist_ok=True)
         
         if model_path.exists():

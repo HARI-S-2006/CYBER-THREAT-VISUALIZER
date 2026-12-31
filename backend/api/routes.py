@@ -35,10 +35,14 @@ async def health_check():
 async def get_system_stats():
     """Get current system statistics."""
     # Get stats from Redis
-    stats_data = await redis_manager.get("system:stats") or {}
+    stats_raw = await redis_manager.get("system:stats") or "{}"
+    try:
+        stats_data = json.loads(stats_raw)
+    except json.JSONDecodeError:
+        stats_data = {}
     
-    # Get ML stats
-    ml_stats = anomaly_detector.get_stats()
+    # Get ML stats from the loaded detection service detector
+    ml_stats = detection_service.detector.get_stats() if detection_service.detector else anomaly_detector.get_stats()
     
     return SystemStats(
         timestamp=time.time(),
@@ -87,7 +91,28 @@ async def get_threats(
                 if dst_ip and threat.get("dst_ip") != dst_ip:
                     continue
                 
-                threats.append(threat)
+                # Transform to ThreatEventResponse format
+                features = threat.get("features", {})
+                threat_response = ThreatEventResponse(
+                    id=msg_id,
+                    timestamp=threat.get("timestamp", 0),
+                    src_ip=threat.get("src_ip", ""),
+                    dst_ip=threat.get("dst_ip", ""),
+                    src_port=features.get("src_port", 0),
+                    dst_port=features.get("dst_port", 0),
+                    protocol=features.get("protocol", "UNKNOWN"),
+                    threat_type=threat.get("threat_type", "UNKNOWN"),
+                    threat_score=threat.get("threat_score", 0.0),
+                    details={"threat_level": threat.get("threat_level", "UNKNOWN"), "anomaly": threat.get("anomaly", False)},
+                    src_lat=threat.get("src_lat", 0.0),
+                    src_lon=threat.get("src_lon", 0.0),
+                    dst_lat=threat.get("dst_lat", 0.0),
+                    dst_lon=threat.get("dst_lon", 0.0),
+                    src_country=threat.get("src_country", "Unknown"),
+                    dst_country=threat.get("dst_country", "Unknown"),
+                    source_mode=threat.get("source_mode", "REAL_LOCAL")
+                )
+                threats.append(threat_response)
     except Exception as e:
         logger.error(f"Error fetching threats: {e}")
     
@@ -244,13 +269,14 @@ async def get_geoip(ip: str):
     return GeoIPResponse(**location.__dict__)
 
 
-@router.get("/api/ml/stats")
+@router.get("/ml/stats")
 async def get_ml_stats():
     """Get ML model statistics."""
-    return anomaly_detector.get_stats()
+    detector = detection_service.detector if detection_service.detector else anomaly_detector
+    return detector.get_stats()
 
 
-@router.post("/api/ml/retrain")
+@router.post("/ml/retrain")
 async def retrain_model():
     """Manually trigger model retraining."""
     from backend.ml.model import detection_service

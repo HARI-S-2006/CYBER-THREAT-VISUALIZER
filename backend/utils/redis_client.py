@@ -24,6 +24,7 @@ class RedisManager:
         self._listening = False
         self._listen_task: Optional[asyncio.Task] = None
         self._connection_lock = asyncio.Lock()
+        self._streams_supported: Optional[bool] = None
     
     async def connect(self, max_retries: int = 10, base_delay: float = 1.0) -> None:
         """Initialize Redis connection with retry logic."""
@@ -83,6 +84,19 @@ class RedisManager:
             return await self._redis.ping()
         except Exception:
             return False
+
+    async def _check_streams_support(self) -> bool:
+        """Check if Redis supports streams (XREAD/XADD commands)."""
+        if self._redis is None:
+            return False
+        try:
+            # Try to use XREAD with a non-existent stream to test support
+            await self._redis.xread({"_test_stream_": "0"}, count=1)
+            self._streams_supported = True
+            return True
+        except Exception:
+            self._streams_supported = False
+            return False
     
     async def disconnect(self) -> None:
         """Close Redis connection."""
@@ -97,10 +111,10 @@ class RedisManager:
         
         if self._pubsub:
             await self._pubsub.unsubscribe()
-            await self._pubsub.close()
+            await self._pubsub.aclose()
         
         if self._redis:
-            await self._redis.close()
+            await self._redis.aclose()
             self._redis = None
         
         logger.info("Disconnected from Redis")
@@ -260,22 +274,75 @@ class RedisManager:
     
     # Streams (for time-series data)
     async def xadd(self, stream: str, data: dict, maxlen: int = 10000) -> str:
-        """Add entry to a stream."""
+        """Add entry to a stream, with list fallback."""
         if not self._redis:
             await self.connect()
-        return await self._redis.xadd(stream, data, maxlen=maxlen)
+        
+        # Check if streams are supported
+        if not hasattr(self, '_streams_supported') or self._streams_supported is None:
+            await self._check_streams_support()
+        
+        if self._streams_supported:
+            try:
+                return await self._redis.xadd(stream, data, maxlen=maxlen)
+            except Exception as e:
+                logger.warning(f"XADD failed, falling back to list: {e}")
+                self._streams_supported = False
+        
+        # Fallback to list-based storage
+        list_key = f"list:{stream}"
+        await self._redis.rpush(list_key, json.dumps(data, default=str))
+        await self._redis.ltrim(list_key, -maxlen, -1)
+        return "fallback"
     
     async def xread(self, streams: dict[str, str], count: int = 100, block: int = 5000) -> list:
-        """Read from streams."""
+        """Read from streams, with list fallback."""
         if not self._redis:
             await self.connect()
-        return await self._redis.xread(streams, count=count, block=block)
+        
+        # Check if streams are supported
+        if not hasattr(self, '_streams_supported') or self._streams_supported is None:
+            await self._check_streams_support()
+        
+        if self._streams_supported:
+            try:
+                return await self._redis.xread(streams, count=count, block=block)
+            except Exception as e:
+                logger.warning(f"XREAD failed, falling back to list: {e}")
+                self._streams_supported = False
+        
+        # Fallback to list-based storage
+        results = []
+        for stream, last_id in streams.items():
+            list_key = f"list:{stream}"
+            # For list fallback, we read the latest entries
+            messages = await self._redis.lrange(list_key, -count, -1)
+            parsed_messages = []
+            for msg in messages:
+                try:
+                    parsed_messages.append(json.loads(msg))
+                except Exception:
+                    parsed_messages.append({"raw": msg})
+            if parsed_messages:
+                wrapped = []
+                for m in parsed_messages:
+                    if isinstance(m, dict) and "data" in m and isinstance(m["data"], str):
+                        wrapped.append(("0", m))
+                    else:
+                        wrapped.append(("0", {"data": json.dumps(m, default=str)}))
+                results.append((stream, wrapped))
+        return results
     
     async def xlen(self, stream: str) -> int:
         """Get stream length."""
         if not self._redis:
             await self.connect()
-        return await self._redis.xlen(stream)
+        try:
+            return await self._redis.xlen(stream)
+        except Exception:
+            # Fallback to list length
+            list_key = f"list:{stream}"
+            return await self._redis.llen(list_key)
 
 
 # Global Redis manager instance
