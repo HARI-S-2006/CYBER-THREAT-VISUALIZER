@@ -54,8 +54,8 @@ if (-not $npcapFound) {
 # Verify Python environment
 Write-Host ""
 Write-Host "[INFO] Verifying Python environment..." -ForegroundColor Yellow
-$venvPath = "C:\Users\shari\cyber-threat-visualizer\backend\.venv"
-$pythonPath = "$venvPath\Scripts\python.exe"
+$venvPath = Join-Path $ProjectRoot "backend\.venv"
+$pythonPath = Join-Path $venvPath "Scripts\python.exe"
 
 if (-not (Test-Path $pythonPath)) {
     Write-Error "Python virtual environment not found at $venvPath"
@@ -95,6 +95,6 @@ Write-Host ""
 
 # Set PYTHONPATH and start the sniffer
 $env:PYTHONPATH = $ProjectRoot
-cd "C:\Users\shari\cyber-threat-visualizer"
+Set-Location $ProjectRoot
 
-& $pythonPath -m backend.sniffer.packet_sniffer --fallback
+& $pythonPath -m backend.sniffer.packet_sniffer

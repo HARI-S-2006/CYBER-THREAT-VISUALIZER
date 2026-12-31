@@ -3,7 +3,7 @@ import asyncio
 import json
 import logging
 import time
-from typing import Dict, Set
+from typing import Dict, Optional, Set
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -68,10 +68,8 @@ class WebSocketManager:
         conn = self.connections[client_id]
         conn.subscriptions.add(channel)
         
-        # Subscribe to Redis channel if not already
-        await redis_manager.subscribe(settings.channel_features, self._redis_message_handler)
-        await redis_manager.subscribe(settings.channel_threats, self._redis_message_handler)
-        await redis_manager.subscribe(settings.channel_stats, self._redis_message_handler)
+        if not self._running:
+            await self.start_redis_listener()
         
         return True
     
@@ -100,7 +98,7 @@ class WebSocketManager:
     async def broadcast(self, channel: str, message: dict, exclude: Optional[str] = None) -> int:
         """Broadcast a message to all clients subscribed to a channel."""
         count = 0
-        for client_id, conn in self.connections.items():
+        for client_id, conn in list(self.connections.items()):
             if client_id == exclude:
                 continue
             if channel in conn.subscriptions:
@@ -115,7 +113,7 @@ class WebSocketManager:
     async def broadcast_all(self, message: dict) -> int:
         """Broadcast to all connected clients."""
         count = 0
-        for client_id, conn in self.connections.items():
+        for client_id, conn in list(self.connections.items()):
             try:
                 await conn.websocket.send_json(message)
                 count += 1

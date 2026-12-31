@@ -62,10 +62,6 @@ class FlowFeatures(BaseModel):
     # Direction
     fwd_packet_ratio: float
     fwd_byte_ratio: float
-    fwd_avg_size: float
-    fwd_std_size: float
-    bwd_avg_size: float
-    bwd_std_size: float
     
     # TCP flags
     syn_ratio: float

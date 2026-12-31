@@ -701,7 +701,7 @@ class AnomalyDetectionService:
     async def process_features(self, features: dict) -> dict:
         is_anomaly, score, details = self.detector.predict_single(features)
         
-        features["anomaly"] = bool(details.get("anomaly", False))
+        features["anomaly"] = bool(is_anomaly)
         features["threat_score"] = details.get("normalized_score", 0.0)
         features["threat_type"] = details.get("threat_type", "UNKNOWN")
         features["threat_details"] = details

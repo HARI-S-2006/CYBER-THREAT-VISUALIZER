@@ -18,7 +18,16 @@ def main():
     parser.add_argument("--redis", default="redis://localhost:6379/0", help="Redis URL")
     parser.add_argument("--rate", type=int, default=10, help="Events per second")
     parser.add_argument("--duration", type=int, default=30, help="Duration in seconds")
-    parser.add_argument("--type", choices=["syn", "udp", "http", "icmp", "portscan", "bruteforce"], default="syn", help="Attack type")
+    parser.add_argument(
+        "--type",
+        choices=[
+            "syn", "udp", "http", "icmp", "normal",
+            "portscan", "connect", "xmas", "fin", "null",
+            "bruteforce", "ssh", "ftp", "rdp", "mysql", "postgres", "redis", "mongodb",
+        ],
+        default="syn",
+        help="Attack type",
+    )
     
     args = parser.parse_args()
     
@@ -58,13 +67,20 @@ def main():
                 protocol = "UDP"
             elif args.type == "icmp":
                 protocol = "ICMP"
-            elif args.type == "portscan":
+            elif args.type in ("portscan", "connect", "xmas", "fin", "null"):
                 dst_port = port_scan_current
                 port_scan_current = (port_scan_current % 65535) + 1
-                threat_type = "PORT_SCAN"
-            elif args.type == "bruteforce":
-                dst_port = 22
-                threat_type = "BRUTE_FORCE"
+                threat_type = f"PORT_SCAN_{args.type.upper()}" if args.type != "portscan" else "PORT_SCAN"
+            elif args.type in ("bruteforce", "ssh", "ftp", "rdp", "mysql", "postgres", "redis", "mongodb"):
+                service_ports = {
+                    "bruteforce": 22, "ssh": 22, "ftp": 21, "rdp": 3389,
+                    "mysql": 3306, "postgres": 5432, "redis": 6379, "mongodb": 27017,
+                }
+                dst_port = service_ports[args.type]
+                threat_type = f"BRUTE_FORCE_{args.type.upper()}" if args.type != "bruteforce" else "BRUTE_FORCE"
+            elif args.type == "normal":
+                dst_port = random.choice([80, 443, 53, 8080])
+                threat_type = "NORMAL"
             
             # Generate Flow Feature
             flow = {
@@ -81,8 +97,8 @@ def main():
             }
             r.publish("network:features", json.dumps(flow))
             
-            # Generate Threat
-            if random.random() > 0.3: # 70% of traffic is flagged as anomalous
+            # Generate Threat (skip for normal baseline traffic)
+            if args.type != "normal" and random.random() > 0.3: # 70% of traffic is flagged as anomalous
                 threat = {
                     "anomaly": True,
                     "threat_type": threat_type,

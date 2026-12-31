@@ -5,12 +5,12 @@ export function SystemStatus() {
   const { stats, connected } = useStore()
   
   const metrics = [
-    { label: 'PKTS/SEC', value: stats?.packets_per_sec?.toFixed(1) || '0', unit: '', color: 'cyber-primary' },
-    { label: 'TOTAL PKTS', value: stats?.total_packets?.toLocaleString() || '0', unit: '', color: 'cyber-secondary' },
-    { label: 'ACTIVE FLOWS', value: stats?.active_flows?.toLocaleString() || '0', unit: '', color: 'cyber-info' },
-    { label: 'THREATS', value: stats?.threats_detected?.toLocaleString() || '0', unit: '', color: 'cyber-danger' },
-    { label: 'ANOMALY RATE', value: `${(stats?.anomaly_rate * 100 || 0).toFixed(2)}%`, unit: '', color: 'cyber-warning' },
-    { label: 'UPTIME', value: formatUptime(stats?.uptime_seconds || 0), unit: '', color: 'cyber-primary' },
+    { label: 'PKTS/SEC', value: stats?.packets_per_sec?.toFixed(1) || '0', unit: '', colorClass: 'text-cyber-primary' },
+    { label: 'TOTAL PKTS', value: stats?.total_packets?.toLocaleString() || '0', unit: '', colorClass: 'text-cyber-secondary' },
+    { label: 'ACTIVE FLOWS', value: stats?.active_flows?.toLocaleString() || '0', unit: '', colorClass: 'text-cyber-info' },
+    { label: 'THREATS', value: stats?.threats_detected?.toLocaleString() || '0', unit: '', colorClass: 'text-cyber-danger' },
+    { label: 'ANOMALY RATE', value: `${(stats?.anomaly_rate * 100 || 0).toFixed(2)}%`, unit: '', colorClass: 'text-cyber-warning' },
+    { label: 'UPTIME', value: formatUptime(stats?.uptime_seconds || 0), unit: '', colorClass: 'text-cyber-primary' },
   ]
   
   return (
@@ -25,7 +25,7 @@ export function SystemStatus() {
         {metrics.map((m, i) => (
           <div key={m.label} className="flex items-center gap-2">
             <span className="text-xs text-cyber-textDim">{m.label}</span>
-            <span className={cn('font-mono text-lg font-bold', `text-${m.color}`)}>
+            <span className={cn('font-mono text-lg font-bold', m.colorClass)}>
               {m.value}
             </span>
           </div>

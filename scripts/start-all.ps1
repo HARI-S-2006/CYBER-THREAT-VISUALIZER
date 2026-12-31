@@ -14,10 +14,16 @@
 #>
 
 # Check for Administrator
+param(
+    [switch]$SkipPrompts
+)
+
 if (-NOT ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Warning "Not running as Administrator - packet capture will fail"
     Write-Warning "Please re-run PowerShell as Administrator"
-    Read-Host "Press Enter to continue anyway, or Ctrl+C to exit"
+    if (-not $SkipPrompts) {
+        Read-Host "Press Enter to continue anyway, or Ctrl+C to exit"
+    }
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
@@ -27,6 +33,7 @@ Write-Host ""
 
 # Resolve project root dynamically
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $ProjectRoot
 Write-Host "[INFO] Project Root: $ProjectRoot" -ForegroundColor Yellow
 Write-Host ""
 
@@ -88,7 +95,7 @@ if (-not (Test-Path $infraScript)) {
     Write-Error "Infrastructure script not found: $infraScript"
     exit 1
 }
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "& '$infraScript'" -WindowStyle Normal
+Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", $infraScript -WindowStyle Normal
 
 Write-Host "[INFO] Waiting for infrastructure to become healthy..." -ForegroundColor Yellow
 
@@ -137,12 +144,12 @@ if (-not (Test-Path $backendScript)) {
     Write-Error "Backend script not found: $backendScript"
     exit 1
 }
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "& '$backendScript'" -WindowStyle Normal
+Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", $backendScript -WindowStyle Normal
 
 # Wait for backend to start
 Write-Host "[INFO] Waiting for Backend API to start..." -ForegroundColor Yellow
 $backendReady = $false
-for ($i = 1; $i -le 30; $i++) {
+for ($i = 1; $i -le 60; $i++) {
     try {
         $response = Invoke-RestMethod -Uri "http://localhost:8000/health" -ErrorAction Stop -TimeoutSec 2
         if ($response.status -eq "healthy") {
@@ -167,9 +174,13 @@ if (-not (Test-Path $snifferScript)) {
     Write-Error "Sniffer script not found: $snifferScript"
     exit 1
 }
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "& '$snifferScript'" -WindowStyle Normal -Verb RunAs
-
-Write-Host "[INFO] Packet Sniffer window launched" -ForegroundColor Green
+try {
+    Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", $snifferScript -WindowStyle Normal -Verb RunAs
+    Write-Host "[INFO] Packet Sniffer window launched" -ForegroundColor Green
+} catch {
+    Write-Warning "Could not launch elevated Packet Sniffer window: $_"
+    Write-Warning "You can start it manually as Administrator with: .\scripts\start-sniffer.ps1"
+}
 Write-Host ""
 
 # WINDOW 4: Frontend
@@ -179,7 +190,7 @@ if (-not (Test-Path $frontendScript)) {
     Write-Error "Frontend script not found: $frontendScript"
     exit 1
 }
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "& '$frontendScript'" -WindowStyle Normal
+Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", $frontendScript -WindowStyle Normal
 
 Write-Host "[INFO] Frontend window launched" -ForegroundColor Green
 Write-Host ""
@@ -187,7 +198,7 @@ Write-Host ""
 # Wait for frontend to start
 Write-Host "[INFO] Waiting for Frontend to start..." -ForegroundColor Yellow
 $frontendReady = $false
-for ($i = 1; $i -le 30; $i++) {
+for ($i = 1; $i -le 60; $i++) {
     try {
         $response = Invoke-WebRequest -Uri "http://localhost:3000" -ErrorAction Stop -TimeoutSec 2 -UseBasicParsing
         if ($response.StatusCode -eq 200) {

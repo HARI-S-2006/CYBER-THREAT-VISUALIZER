@@ -1,7 +1,7 @@
 import { useStore } from '../../hooks/useStore'
 
 export function TopBar() {
-  const { connected, connecting, timeWindow, setTimeWindow, showThreatsOnly, setShowThreatsOnly, showArcs, setShowArcs, autoRotate, setAutoRotate } = useStore()
+  const { connected, connecting, stats, timeWindow, setTimeWindow, showThreatsOnly, setShowThreatsOnly, showArcs, setShowArcs, autoRotate, setAutoRotate } = useStore()
   
   const timeWindows = [
     { value: '1m', label: '1 MIN', ms: 60000 },
@@ -62,7 +62,7 @@ export function TopBar() {
           
           <div className="hidden lg:flex items-center gap-4 px-3 py-1 bg-cyber-bgSecondary rounded border border-cyber-panelBorder">
             <span className="text-xs text-cyber-textDim">PACKETS/SEC</span>
-            <span className="font-mono text-lg font-bold text-cyber-primary tabular-nums">0</span>
+            <span className="font-mono text-lg font-bold text-cyber-primary tabular-nums">{stats?.packets_per_sec?.toFixed?.(1) ?? '0'}</span>
           </div>
         </div>
         
@@ -91,8 +91,8 @@ export function TopBar() {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              checked={false}
-              onChange={(e) => {}}
+              checked={showThreatsOnly}
+              onChange={(e) => setShowThreatsOnly(e.target.checked)}
               className="w-4 h-4 accent-cyber-primary rounded border-cyber-panelBorder"
             />
             <span className="text-xs text-cyber-textDim">THREATS ONLY</span>

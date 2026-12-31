@@ -20,7 +20,7 @@ Write-Host ""
 Write-Host "[INFO] Project Root: $ProjectRoot" -ForegroundColor Yellow
 Write-Host ""
 
-cd "C:\Users\shari\cyber-threat-visualizer\frontend"
+Set-Location (Join-Path $ProjectRoot "frontend")
 
 # Check Node.js
 Write-Host "[INFO] Checking Node.js..." -ForegroundColor Yellow

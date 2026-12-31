@@ -12,33 +12,56 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/simulation", tags=["simulation"])
 
 class SimulationStart(BaseModel):
+    attack_category: str = "ddos" # ddos, portscan, bruteforce
     attack_type: str
+    target: str = "127.0.0.1"
     rate: int = 10
     duration: int = 30
     mode: str = "SYNTHETIC"
 
-active_simulations: Dict[str, asyncio.subprocess.Process] = {}
+active_simulations: Dict[str, subprocess.Popen] = {}
 
 @router.post("/start")
 async def start_simulation(params: SimulationStart):
     # Stop existing if running
     await stop_simulation()
     
-    script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts", "mock_ddos_redis.py"))
+    script_name = "mock_ddos_redis.py" # Fallback
     
-    cmd = [
-        sys.executable, script_path,
-        "--type", params.attack_type,
-        "--rate", str(params.rate),
-        "--duration", str(params.duration)
-    ]
+    if params.mode == "SYNTHETIC":
+        script_name = "mock_ddos_redis.py"
+        cmd_args = ["--type", params.attack_type, "--rate", str(params.rate), "--duration", str(params.duration)]
+    else:
+        if params.attack_category == "ddos":
+            script_name = "simulate_ddos.py"
+            cmd_args = ["--target", params.target, "--rate", str(params.rate), "--duration", str(params.duration), "--type", params.attack_type]
+        elif params.attack_category == "portscan":
+            script_name = "simulate_portscan.py"
+            cmd_args = ["--target", params.target, "--rate", str(params.rate), "--type", params.attack_type]
+        elif params.attack_category == "bruteforce":
+            script_name = "simulate_bruteforce.py"
+            cmd_args = ["--target", params.target, "--rate", str(params.rate), "--attempts", str(params.duration * params.rate), "--service", params.attack_type]
+        else:
+            # Fallback
+            script_name = "mock_ddos_redis.py"
+            cmd_args = ["--type", params.attack_type, "--rate", str(params.rate), "--duration", str(params.duration)]
+    
+    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    script_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts", script_name))
+    if not os.path.exists(script_path):
+        raise HTTPException(status_code=404, detail=f"Simulation script not found: {script_name}")
+    
+    cmd = [sys.executable, script_path] + cmd_args
+    env = {**os.environ, "PYTHONPATH": project_root}
     
     try:
+        creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         process = subprocess.Popen(
-            ["python"] + cmd[1:],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            creationflags=creationflags
         )
         active_simulations["current"] = process
         

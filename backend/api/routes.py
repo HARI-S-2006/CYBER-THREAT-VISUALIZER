@@ -72,7 +72,10 @@ async def get_threats(
         
         for stream_name, messages in streams:
             for msg_id, msg_data in messages:
-                threat = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
+                if isinstance(msg_data, dict) and "data" in msg_data and isinstance(msg_data["data"], str):
+                    threat = json.loads(msg_data["data"])
+                else:
+                    threat = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
                 
                 # Apply filters
                 if threat_type and threat.get("threat_type") != threat_type:
@@ -93,7 +96,7 @@ async def get_threats(
 
 @router.get("/threats/stats", response_model=ThreatStats)
 async def get_threat_stats(
-    time_window: str = Query("1h", regex="^(1h|6h|24h|7d)$")
+    time_window: str = Query("1h", pattern="^(1h|6h|24h|7d)$")
 ):
     """Get threat statistics for a time window."""
     # Calculate time range
@@ -121,7 +124,10 @@ async def get_threat_stats(
         
         for stream_name, messages in streams:
             for msg_id, msg_data in messages:
-                threat = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
+                if isinstance(msg_data, dict) and "data" in msg_data and isinstance(msg_data["data"], str):
+                    threat = json.loads(msg_data["data"])
+                else:
+                    threat = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
                 
                 if threat.get("timestamp", 0) < cutoff:
                     continue
@@ -202,7 +208,10 @@ async def get_connections(
         
         for stream_name, messages in streams:
             for msg_id, msg_data in messages:
-                conn = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
+                if isinstance(msg_data, dict) and "data" in msg_data and isinstance(msg_data["data"], str):
+                    conn = json.loads(msg_data["data"])
+                else:
+                    conn = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
                 
                 # Apply filters
                 if src_ip and conn.get("src_ip") != src_ip:
@@ -279,7 +288,10 @@ async def get_recent_packets(limit: int = Query(100, ge=1, le=1000)):
         
         for stream_name, messages in streams:
             for msg_id, msg_data in messages:
-                pkt = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
+                if isinstance(msg_data, dict) and "data" in msg_data and isinstance(msg_data["data"], str):
+                    pkt = json.loads(msg_data["data"])
+                else:
+                    pkt = json.loads(msg_data) if isinstance(msg_data, str) else msg_data
                 packets.append(pkt)
     except Exception as e:
         logger.error(f"Error fetching recent packets: {e}")

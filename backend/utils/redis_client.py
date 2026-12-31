@@ -118,19 +118,27 @@ class RedisManager:
     
     async def subscribe(self, channel: str, callback: Callable[[dict], None]) -> None:
         """Subscribe to a channel with a callback."""
-        if channel not in self._subscribers:
+        is_new_channel = channel not in self._subscribers
+        if is_new_channel:
             self._subscribers[channel] = []
-        self._subscribers[channel].append(callback)
+        if callback not in self._subscribers[channel]:
+            self._subscribers[channel].append(callback)
         
         if not self._listening:
             await self._start_listening()
+        elif is_new_channel and self._pubsub is not None:
+            await self._pubsub.subscribe(channel)
+            logger.info(f"Subscribed to additional Redis channel: {channel}")
     
     async def unsubscribe(self, channel: str, callback: Callable[[dict], None]) -> None:
         """Unsubscribe a callback from a channel."""
         if channel in self._subscribers:
-            self._subscribers[channel].remove(callback)
+            if callback in self._subscribers[channel]:
+                self._subscribers[channel].remove(callback)
             if not self._subscribers[channel]:
                 del self._subscribers[channel]
+                if self._pubsub is not None:
+                    await self._pubsub.unsubscribe(channel)
     
     async def _start_listening(self) -> None:
         """Start the Redis pub/sub listener."""

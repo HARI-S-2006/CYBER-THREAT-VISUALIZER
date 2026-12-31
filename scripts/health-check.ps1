@@ -14,6 +14,7 @@ Write-Host "   CYBER THREAT VISUALIZER - HEALTH CHECK" -ForegroundColor Cyan
 Write-Host "============================================================"
 Write-Host ""
 
+$pythonPath = Join-Path $ProjectRoot "backend\.venv\Scripts\python.exe"
 $script:results = New-Object System.Collections.ArrayList
 
 function Add-Result {
@@ -50,7 +51,7 @@ try {
 # 2. Redis
 Write-Host "[2/10] Checking Redis..." -ForegroundColor Yellow -NoNewline
 try {
-    $result = & "C:\Users\shari\cyber-threat-visualizer\backend\.venv\Scripts\python.exe" -c "import redis; r = redis.Redis(host='localhost', port=6379, socket_timeout=2, protocol=2); print(r.ping())"
+    $result = & $pythonPath -c "import redis; r = redis.Redis(host='localhost', port=6379, socket_timeout=2, protocol=2); print(r.ping())"
     if ($result -match "True") {
         Add-Result "Redis" "OK" "PONG received"
         Write-Host " [OK]" -ForegroundColor Green
@@ -143,7 +144,7 @@ import asyncio
 import websockets
 async def test_ws():
     try:
-        async with websockets.connect('ws://localhost:8000/ws/live', open_timeout=5) as ws:
+        async with websockets.connect('ws://localhost:8000/ws/live', open_timeout=5, proxy=None) as ws:
             await ws.send('{"type": "ping"}')
             resp = await asyncio.wait_for(ws.recv(), timeout=3)
             print('WS_OK')
@@ -152,7 +153,7 @@ async def test_ws():
 asyncio.run(test_ws())
 "@ | Set-Content -Path $wsTestScript -Encoding UTF8
 try {
-    $wsTest = & "C:\Users\shari\cyber-threat-visualizer\backend\.venv\Scripts\python.exe" $wsTestScript 2>&1
+    $wsTest = & $pythonPath $wsTestScript 2>&1
     Remove-Item $wsTestScript -ErrorAction SilentlyContinue
     if ($wsTest -match "WS_OK") {
         Add-Result "WebSocket" "OK" "Connection and ping/pong successful"
@@ -170,13 +171,13 @@ try {
 # 8. ML Model
 Write-Host "[8/10] Checking ML Model..." -ForegroundColor Yellow -NoNewline
 try {
-    $modelPath = "C:\Users\shari\cyber-threat-visualizer\backend\ml\models\anomaly_detector.pkl"
+    $modelPath = Join-Path $ProjectRoot "ml\models\anomaly_detector.pkl"
     if (Test-Path $modelPath) {
-        $test = & "C:\Users\shari\cyber-threat-visualizer\backend\.venv\Scripts\python.exe" -c "
+        $test = & $pythonPath -c "
 import sys
-sys.path.insert(0, r'C:\Users\shari\cyber-threat-visualizer')
+sys.path.insert(0, r'$ProjectRoot')
 from backend.ml.model import AnomalyDetector
-detector = AnomalyDetector.load('backend/ml/models/anomaly_detector.pkl')
+detector = AnomalyDetector.load(r'$modelPath')
 print(f'MODEL_OK: fitted={detector.is_fitted}, threshold={detector.threshold}')
 "
         if ($test -match "MODEL_OK") {
@@ -198,9 +199,9 @@ print(f'MODEL_OK: fitted={detector.is_fitted}, threshold={detector.threshold}')
 # 9. Packet Sniffer (check if process exists)
 Write-Host "[9/10] Checking Packet Sniffer..." -ForegroundColor Yellow -NoNewline
 try {
-    $snifferProcess = Get-Process -Name "python" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*packet_sniffer*" }
+    $snifferProcess = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*packet_sniffer*" }
     if ($snifferProcess) {
-        Add-Result "Packet Sniffer" "OK" "Process running (PID: $($snifferProcess.Id))"
+        Add-Result "Packet Sniffer" "OK" "Process running (PID: $($snifferProcess.ProcessId -join ', '))"
         Write-Host " [OK]" -ForegroundColor Green
     } else {
         Add-Result "Packet Sniffer" "WARN" "No sniffer process found"
@@ -232,9 +233,9 @@ Write-Host "============================================================" -Foreg
 Write-Host "   SUMMARY" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
-$okCount = ($results | Where-Object { $_.Status -eq "OK" }).Count
-$warnCount = ($results | Where-Object { $_.Status -eq "WARN" }).Count
-$failCount = ($results | Where-Object { $_.Status -eq "FAIL" }).Count
+$okCount = @($results | Where-Object { $_.Status -eq "OK" }).Count
+$warnCount = @($results | Where-Object { $_.Status -eq "WARN" }).Count
+$failCount = @($results | Where-Object { $_.Status -eq "FAIL" }).Count
 
 $results | Format-Table -AutoSize
 

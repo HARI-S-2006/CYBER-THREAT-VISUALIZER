@@ -20,11 +20,14 @@ Write-Host ""
 Write-Host "[INFO] Project Root: $ProjectRoot" -ForegroundColor Yellow
 Write-Host ""
 
+$venvPath = Join-Path $ProjectRoot "backend\.venv"
+$pythonPath = Join-Path $venvPath "Scripts\python.exe"
+
 Write-Host "[INFO] Checking Redis connection..." -ForegroundColor Yellow
 $redisOk = $false
 for ($i = 1; $i -le 10; $i++) {
     try {
-        $result = & "C:\Users\shari\cyber-threat-visualizer\backend\.venv\Scripts\python.exe" -c "import redis; r = redis.Redis(host='localhost', port=6379, protocol=2); print(r.ping())"
+        $result = & $pythonPath -c "import redis; r = redis.Redis(host='localhost', port=6379, protocol=2); print(r.ping())"
         if ($result -match "True") {
             Write-Host "[OK] Redis connection verified" -ForegroundColor Green
             $redisOk = $true
@@ -41,8 +44,6 @@ if (-not $redisOk) {
 
 Write-Host ""
 Write-Host "[INFO] Verifying Python environment..." -ForegroundColor Yellow
-$venvPath = "C:\Users\shari\cyber-threat-visualizer\backend\.venv"
-$pythonPath = "$venvPath\Scripts\python.exe"
 
 if (-not (Test-Path $pythonPath)) {
     Write-Error "Python virtual environment not found at $venvPath"
@@ -55,21 +56,21 @@ Write-Host "[OK] Python: $pyVersion" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "[INFO] Verifying ML model..." -ForegroundColor Yellow
-$modelPath = "C:\Users\shari\cyber-threat-visualizer\backend\ml\models\anomaly_detector.pkl"
+$modelPath = Join-Path $ProjectRoot "ml\models\anomaly_detector.pkl"
 if (Test-Path $modelPath) {
     Write-Host "[OK] ML model found at $modelPath" -ForegroundColor Green
 } else {
     Write-Host "[INFO] Training ML model..." -ForegroundColor Yellow
     & $pythonPath -c "
 import sys
-sys.path.insert(0, r'C:\Users\shari\cyber-threat-visualizer')
+sys.path.insert(0, r'$ProjectRoot')
 from backend.ml.model import AnomalyDetector, ModelConfig, generate_synthetic_data
 from pathlib import Path
 detector = AnomalyDetector(ModelConfig())
 X, y = generate_synthetic_data(5000, 0.05)
 detector.fit(X)
-Path('backend/ml/models').mkdir(parents=True, exist_ok=True)
-detector.save('backend/ml/models/anomaly_detector.pkl')
+Path('ml/models').mkdir(parents=True, exist_ok=True)
+detector.save('ml/models/anomaly_detector.pkl')
 print('Model trained and saved')
 "
     if ($LASTEXITCODE -eq 0) {
@@ -91,6 +92,6 @@ Write-Host ""
 
 # Set PYTHONPATH and start the backend
 $env:PYTHONPATH = $ProjectRoot
-cd "C:\Users\shari\cyber-threat-visualizer"
+Set-Location $ProjectRoot
 
 & $pythonPath -m backend.api.main

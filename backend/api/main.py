@@ -46,6 +46,30 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialize GeoIP cache
     logger.info("GeoIP cache initialized")
     
+    # Hook up ML detector to listen for raw features
+    async def ml_feature_handler(message: dict):
+        # Ignore messages that are already threats
+        if message.get("anomaly") or "threat_type" in message:
+            return
+            
+        if "src_ip" in message and "dst_ip" in message:
+            try:
+                # Process features through ML model
+                result = await detection_service.process_features(message)
+                
+                # If anomalous, publish to threats channel and stream
+                if result.get("anomaly"):
+                    import json
+                    # Publish to pub/sub for real-time WebSocket clients
+                    await redis_manager.publish_json(settings.channel_threats, result)
+                    # Add to stream for historical queries
+                    await redis_manager.xadd(settings.channel_threats, {"data": json.dumps(result)})
+            except Exception as e:
+                logger.error(f"ML Processing error: {e}")
+                
+    await redis_manager.subscribe(settings.channel_features, ml_feature_handler)
+    logger.info("ML detection pipeline connected to Redis")
+    
     # Start WebSocket manager
     await ws_manager.start_redis_listener()
     logger.info("WebSocket manager started")
@@ -157,6 +181,7 @@ def create_app() -> FastAPI:
                         
                 except WebSocketDisconnect:
                     await ws_manager.disconnect(connection.client_id)
+                    break
                 except Exception as e:
                     logger.error(f"WebSocket error: {e}")
                     break
