@@ -96,6 +96,20 @@ def test_health_and_status_routes_structure():
         docs = client.get("/docs")
         assert docs.status_code == 200
 
+        openapi = client.get("/openapi.json")
+        assert openapi.status_code == 200
+        assert "/v1/models" in openapi.json()["paths"]
+
+        models = client.get("/v1/models")
+        assert models.status_code == 200
+        mbody = models.json()
+        assert mbody["status"] == "ready"
+        m0 = mbody["models"][0]
+        assert m0["algorithm"] == "IsolationForest"
+        assert m0["loaded"] is True
+        assert m0["model_path_exists"] is True
+        assert isinstance(m0["onnx_export_available"], bool)
+
 
 def test_network_event_schema_validation():
     import pytest

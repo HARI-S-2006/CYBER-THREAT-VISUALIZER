@@ -35,14 +35,14 @@ try:
     ONNX_AVAILABLE = True
 except ImportError:
     ONNX_AVAILABLE = False
-    logging.warning("ONNX tools not available. Model export disabled.")
+    logger.debug("Optional ONNX export tools not installed; ONNX export disabled.")
 
 try:
     import lightgbm as lgb
     LIGHTGBM_AVAILABLE = True
 except ImportError:
     LIGHTGBM_AVAILABLE = False
-    logging.warning("LightGBM not available. Using RandomForest as fallback.")
+    logger.debug("Optional LightGBM not installed; SupervisedDetector falls back to RandomForest.")
 
 try:
     import redis

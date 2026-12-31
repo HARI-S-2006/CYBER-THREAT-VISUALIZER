@@ -78,8 +78,25 @@ print('Model trained and saved')
     }
     Write-Host "[OK] ML model trained and saved" -ForegroundColor Green
 } else {
-    Write-Host "[OK] ML model exists" -ForegroundColor Green
+    Write-Host "[OK] ML model file found at $modelPath" -ForegroundColor Green
 }
+Write-Host "[INFO] Verifying ML model load and inference..." -ForegroundColor Yellow
+$env:PYTHONPATH = $ProjectRoot
+$modelVerify = & $pythonPath -c @"
+import sys
+sys.path.insert(0, r'$ProjectRoot')
+from backend.ml.model import AnomalyDetector
+d = AnomalyDetector.load(r'$modelPath')
+assert d.is_fitted, 'Model is not fitted'
+is_a, score, det = d.predict_single({'src_ip': '127.0.0.1', 'dst_ip': '127.0.0.1', 'packet_rate': 10})
+mtype = d.get_stats()['model_type']
+print(f'MODEL_READY: type={mtype}, threshold={d.threshold:.4f}, sample_score={score:.4f}')
+"@
+if ($LASTEXITCODE -ne 0 -or $modelVerify -notmatch "MODEL_READY") {
+    Write-Error "ML model verification failed: $modelVerify"
+    exit 1
+}
+Write-Host "[OK] $modelVerify" -ForegroundColor Green
 Write-Host ""
 
 # Verify Redis connectivity before starting
@@ -103,4 +120,4 @@ Write-Host ""
 # Start Backend API
 Write-Host "[INFO] Starting Backend API on http://localhost:8000..." -ForegroundColor Yellow
 $env:PYTHONPATH = $ProjectRoot
-& $pythonPath -m backend.api.main
+& $pythonPath -m uvicorn backend.api.main:app --host 0.0.0.0 --port 8000 --reload

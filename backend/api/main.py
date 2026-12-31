@@ -206,6 +206,42 @@ def create_app() -> FastAPI:
             "websocket": "/ws/live"
         }
     
+    @app.get("/v1/models")
+    async def get_models_status():
+        """Return real runtime metadata for loaded ML models."""
+        from pathlib import Path
+        from backend.ml.model import ONNX_AVAILABLE, LIGHTGBM_AVAILABLE, FEATURE_COLUMNS
+
+        model_path = Path("ml/models/anomaly_detector.pkl")
+        detector = detection_service.detector
+        is_fitted = bool(detector and detector.is_fitted)
+        stats = detector.get_stats() if detector else {}
+        raw_threshold = stats.get("threshold")
+        threshold = float(raw_threshold) if raw_threshold is not None else None
+
+        return {
+            "status": "ready" if is_fitted else "unfitted",
+            "models": [
+                {
+                    "name": "anomaly_detector",
+                    "role": "unsupervised_anomaly_detection",
+                    "algorithm": stats.get("model_type", "IsolationForest"),
+                    "version": "1.0.0",
+                    "loaded": is_fitted,
+                    "trained": is_fitted,
+                    "model_path": str(model_path),
+                    "model_path_exists": model_path.exists(),
+                    "feature_count": stats.get("feature_count", len(FEATURE_COLUMNS)),
+                    "n_estimators": stats.get("n_estimators", 0),
+                    "contamination": stats.get("contamination"),
+                    "threshold": threshold,
+                    "onnx_export_available": ONNX_AVAILABLE,
+                    "supervised_classifier_fallback": None if LIGHTGBM_AVAILABLE else "RandomForestClassifier",
+                    "lightgbm_available": LIGHTGBM_AVAILABLE,
+                }
+            ],
+        }
+
     @app.get("/health")
     async def health_check():
         redis_ok = await redis_manager.ping()
