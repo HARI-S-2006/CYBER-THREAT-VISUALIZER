@@ -10,7 +10,7 @@ import os
 from typing import List
 
 # Add project root to Python path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from scapy.all import IP, TCP, UDP, ICMP, Raw, send
 from scapy.layers.inet import TCP, UDP, ICMP
@@ -47,7 +47,7 @@ class DDoSSimulator:
             batch_start = time.time()
             
             # Send batch of packets
-            batch_size = min(100, self.rate // 10)
+            batch_size = max(1, min(100, self.rate // 10))
             for _ in range(batch_size):
                 src_ip = random.choice(self.src_ips)
                 src_port = random.randint(1024, 65535)
@@ -82,7 +82,7 @@ class DDoSSimulator:
         while self.running and (time.time() - start_time) < duration:
             batch_start = time.time()
             
-            batch_size = min(100, self.rate // 10)
+            batch_size = max(1, min(100, self.rate // 10))
             for _ in range(batch_size):
                 src_ip = random.choice(self.src_ips)
                 src_port = random.randint(1024, 65535)
@@ -119,7 +119,7 @@ class DDoSSimulator:
         while self.running and (time.time() - start_time) < duration:
             batch_start = time.time()
             
-            batch_size = min(100, self.rate // 10)
+            batch_size = max(1, min(100, self.rate // 10))
             for _ in range(batch_size):
                 src_ip = random.choice(self.src_ips)
                 

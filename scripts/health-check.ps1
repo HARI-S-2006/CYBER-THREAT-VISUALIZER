@@ -88,8 +88,8 @@ Write-Host "[4/10] Checking Kafka..." -ForegroundColor Yellow -NoNewline
 try {
     $container = docker ps --filter "name=cyber-threat-kafka" --format "{{.Status}}"
     if ($container -like "*Up*" -and $container -like "*healthy*") {
-        # Test broker readiness
-        $test = docker exec cyber-threat-kafka kafka-broker-api-versions --bootstrap-server localhost:9092 2>&1
+        # Test broker readiness via service name
+        $test = docker compose exec -T kafka kafka-broker-api-versions --bootstrap-server localhost:9092 2>&1
         if ($LASTEXITCODE -eq 0) {
             Add-Result "Kafka" "OK" "Broker ready"
             Write-Host " [OK]" -ForegroundColor Green

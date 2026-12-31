@@ -191,18 +191,34 @@ class PacketSniffer:
                 logger.error(f"Stats loop error: {e}")
 
 
-async def main():
+def list_interfaces() -> None:
+    """List available capture interfaces detected by Scapy/Npcap."""
+    print("Available network interfaces:")
+    try:
+        for iface in conf.ifaces.values():
+            ip = getattr(iface, "ip", "") or "no-ip"
+            desc = getattr(iface, "description", "") or getattr(iface, "name", "")
+            print(f"  - {iface.name} | IP: {ip} | {desc}")
+    except Exception as e:
+        print(f"Failed to enumerate interfaces: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+async def main(interface: str = "", bpf_filter: str = "ip", fallback: bool = False):
     """Main entry point for the packet sniffer."""
     # Setup logging
     logging.basicConfig(
         level=getattr(logging, settings.log_level),
         format=settings.log_format
     )
+
+    if fallback:
+        logger.info("Running packet sniffer with Scapy/Npcap capture mode (--fallback)")
     
     # Create sniffer
     sniffer = PacketSniffer(
-        interface=settings.sniffer_interface,
-        bpf_filter=settings.sniffer_bpf_filter
+        interface=interface or settings.sniffer_interface,
+        bpf_filter=bpf_filter or settings.sniffer_bpf_filter
     )
     
     # Handle signals
@@ -233,7 +249,17 @@ async def main():
 
 
 if __name__ == "__main__":
-    # Add start time for stats
-    import time
+    import argparse
+    parser = argparse.ArgumentParser(description="Live packet sniffer using Scapy/Npcap")
+    parser.add_argument("--list-interfaces", action="store_true", help="List available network interfaces and exit")
+    parser.add_argument("--interface", default="", help="Network interface to capture on")
+    parser.add_argument("--filter", dest="bpf_filter", default="ip", help="BPF capture filter (default: ip)")
+    parser.add_argument("--fallback", action="store_true", help="Use Scapy/Npcap fallback capture mode (no fake traffic)")
+    args = parser.parse_args()
+
+    if args.list_interfaces:
+        list_interfaces()
+        sys.exit(0)
+
     PacketSniffer._start_time = time.time()
-    asyncio.run(main())
+    asyncio.run(main(interface=args.interface, bpf_filter=args.bpf_filter, fallback=args.fallback))

@@ -93,7 +93,8 @@ def main():
                 "bytes_total": random.randint(40, 1500),
                 "start_time": now,
                 "length": random.randint(40, 1500),
-                "source_mode": "SYNTHETIC"
+                "source_mode": "SYNTHETIC",
+                "is_baseline": args.type == "normal",
             }
             r.publish("network:features", json.dumps(flow))
             

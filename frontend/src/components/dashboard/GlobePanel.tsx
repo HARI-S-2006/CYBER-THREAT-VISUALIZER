@@ -1,27 +1,41 @@
 import { Canvas } from '@react-three/fiber'
 import { GlobeScene } from '../globe/GlobeScene'
 import { useStore } from '../../hooks/useStore'
+import { ErrorBoundary } from '../ErrorBoundary'
 
 export function GlobePanel() {
-  const { connected } = useStore()
+  const { connected, threats } = useStore()
 
   return (
     <div className="relative h-full w-full">
       <div className="absolute inset-0 z-0">
-        <Canvas
-          camera={{ position: [0, 0, 200], fov: 50 }}
-          gl={{ antialias: true, alpha: true, preserveDrawingBuffer: false }}
-          style={{ width: '100%', height: '100%' }}
+        <ErrorBoundary
+          fallback={
+            <div className="h-full w-full flex items-center justify-center bg-cyber-bg text-center p-6">
+              <div className="panel p-6 max-w-md">
+                <p className="font-mono text-sm font-bold text-cyber-warning mb-2">WEBGL GLOBE UNAVAILABLE</p>
+                <p className="text-xs text-cyber-textDim">
+                  3D rendering could not initialize on this browser/GPU. Live alerts, metrics, and terminal logs remain active.
+                </p>
+              </div>
+            </div>
+          }
         >
-          <color attach="background" args={['#000000']} />
-          <fog attach="fog" args={['#000000', 100, 500]} />
-          
-          <ambientLight intensity={0.3} color="#39FF14" />
-          <directionalLight position={[200, 200, 200]} intensity={1.5} color="#ffffff" castShadow />
-          <pointLight position={[0, 0, 0]} color="#39FF14" intensity={0.5} distance={300} decay={2} />
-          
-          <GlobeScene />
-        </Canvas>
+          <Canvas
+            camera={{ position: [0, 0, 200], fov: 50 }}
+            gl={{ antialias: true, alpha: true, preserveDrawingBuffer: false }}
+            style={{ width: '100%', height: '100%' }}
+          >
+            <color attach="background" args={['#000000']} />
+            <fog attach="fog" args={['#000000', 100, 500]} />
+            
+            <ambientLight intensity={0.3} color="#39FF14" />
+            <directionalLight position={[200, 200, 200]} intensity={1.5} color="#ffffff" castShadow />
+            <pointLight position={[0, 0, 0]} color="#39FF14" intensity={0.5} distance={300} decay={2} />
+            
+            <GlobeScene />
+          </Canvas>
+        </ErrorBoundary>
       </div>
 
       {/* Globe Header Overlay */}
@@ -39,13 +53,13 @@ export function GlobePanel() {
         </div>
 
         <div className="flex items-center gap-4">
-          <div className={`status-indicator ${'status-online'}`}>
-            <span className="font-mono text-xs">● LIVE TRAFFIC</span>
+          <div className={`status-indicator ${connected ? 'status-online' : 'status-danger'}`}>
+            <span className="font-mono text-xs">{connected ? '● LIVE TRAFFIC' : '● OFFLINE'}</span>
           </div>
           
           <div className="hidden lg:flex items-center gap-4 px-3 py-1 bg-cyber-bgSecondary rounded border border-cyber-panelBorder">
-            <span className="text-xs text-cyber-textDim">SOURCE → TARGET</span>
-            <span className="font-mono text-lg font-bold text-cyber-primary tabular-nums">0</span>
+            <span className="text-xs text-cyber-textDim">ACTIVE THREATS</span>
+            <span className="font-mono text-lg font-bold text-cyber-primary tabular-nums">{threats.length}</span>
           </div>
         </div>
       </div>

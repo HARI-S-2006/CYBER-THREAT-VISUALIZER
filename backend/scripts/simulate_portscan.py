@@ -8,7 +8,7 @@ import sys
 import os
 
 # Add project root to Python path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from scapy.all import IP, TCP, UDP, ICMP, Raw, send
 from scapy.layers.inet import TCP, UDP, ICMP

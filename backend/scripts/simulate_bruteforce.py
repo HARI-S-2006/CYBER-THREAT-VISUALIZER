@@ -9,6 +9,9 @@ import os
 from scapy.all import IP, TCP, UDP, Raw, send
 from scapy.layers.inet import TCP, UDP
 
+# Add project root to Python path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 from backend.utils.redis_client import redis_manager
 from backend.config import settings
 

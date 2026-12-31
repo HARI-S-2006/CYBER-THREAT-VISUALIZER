@@ -123,28 +123,7 @@ class WebSocketManager:
     
     async def _redis_message_handler(self, message: dict) -> None:
         """Handle messages from Redis pub/sub."""
-        # Determine message type from content
-        msg_type = "packet"
-        if "threat_type" in message or message.get("anomaly"):
-            msg_type = "threat"
-        elif "packets_per_sec" in message:
-            msg_type = "stats"
-        
-        # Create WS message
-        ws_message = {
-            "type": msg_type,
-            "data": message,
-            "timestamp": time.time()
-        }
-        
-        # Broadcast to appropriate subscribers
-        channel_map = {
-            "packet": "packets",
-            "threat": "threats",
-            "stats": "stats"
-        }
-        channel = channel_map.get(msg_type, "packets")
-        await self.broadcast(channel, ws_message)
+        await self._handle_redis_message(message)
     
     async def start_redis_listener(self) -> None:
         """Start listening to Redis pub/sub."""
@@ -172,7 +151,7 @@ class WebSocketManager:
     async def _handle_redis_message(self, message: dict) -> None:
         """Process incoming Redis message and broadcast to WebSocket clients."""
         msg_type = "packet"
-        if message.get("anomaly") or message.get("threat_type"):
+        if message.get("anomaly") is True:
             msg_type = "threat"
         elif "packets_per_sec" in message:
             msg_type = "stats"

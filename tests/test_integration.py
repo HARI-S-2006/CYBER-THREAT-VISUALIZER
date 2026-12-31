@@ -5,6 +5,7 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import pytest
 from backend.config import settings
 from backend.utils.redis_client import redis_manager
 from backend.ml.model import anomaly_detector, detection_service, FEATURE_COLUMNS, generate_synthetic_data
@@ -12,6 +13,7 @@ from backend.sniffer.feature_extractor import PacketProcessor
 from backend.sniffer.geoip_cache import get_location, get_batch_locations
 
 
+@pytest.mark.asyncio
 async def test_redis():
     """Test Redis connection."""
     print("Testing Redis connection...")
@@ -22,6 +24,7 @@ async def test_redis():
     await redis_manager.disconnect()
 
 
+@pytest.mark.asyncio
 async def test_ml_model():
     """Test ML model training and inference."""
     print("Testing ML model...")
@@ -44,6 +47,7 @@ async def test_ml_model():
     print(f"  [OK] Inference works (anomaly: {is_anomaly}, score: {score:.4f})")
 
 
+@pytest.mark.asyncio
 async def test_feature_extraction():
     """Test feature extraction pipeline."""
     print("Testing feature extraction...")
@@ -69,6 +73,7 @@ async def test_feature_extraction():
     print(f"  [OK] Feature extraction works (packets: {stats['total_packets']}, features: {stats['total_features']})")
 
 
+@pytest.mark.asyncio
 async def test_geoip():
     """Test GeoIP lookup."""
     print("Testing GeoIP...")
@@ -84,8 +89,10 @@ async def test_geoip():
     locations = await get_batch_locations(["8.8.8.8", "1.1.1.1", "192.168.1.1"])
     assert len(locations) == 3
     print(f"  [OK] Batch GeoIP lookup ({len(locations)} IPs)")
+    await redis_manager.disconnect()
 
 
+@pytest.mark.asyncio
 async def test_detection_service():
     """Test the full detection service."""
     print("Testing detection service...")
@@ -126,6 +133,7 @@ async def test_detection_service():
     await detection_service.shutdown()
 
 
+@pytest.mark.asyncio
 async def test_api_imports():
     """Test that all API modules import correctly."""
     print("Testing API imports...")

@@ -48,8 +48,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     
     # Hook up ML detector to listen for raw features
     async def ml_feature_handler(message: dict):
-        # Ignore messages that are already threats
-        if message.get("anomaly") or "threat_type" in message:
+        # Ignore messages that are already threats or synthetic baseline traffic
+        if message.get("anomaly") or "threat_type" in message or message.get("is_baseline"):
+            return
+        # Synthetic attack scripts already publish enriched threats to channel_threats
+        if message.get("source_mode") == "SYNTHETIC":
             return
             
         if "src_ip" in message and "dst_ip" in message:

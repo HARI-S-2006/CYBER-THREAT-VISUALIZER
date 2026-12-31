@@ -168,13 +168,14 @@ class RedisManager:
                     except json.JSONDecodeError:
                         parsed = {"raw": data}
                     
-                    # Call all callbacks for this channel
-                    for callback in self._subscribers.get(channel, []):
+                    # Call all callbacks for this channel (copy dict so handlers cannot mutate each other's view)
+                    for callback in list(self._subscribers.get(channel, [])):
                         try:
+                            payload = dict(parsed) if isinstance(parsed, dict) else parsed
                             if asyncio.iscoroutinefunction(callback):
-                                await callback(parsed)
+                                await callback(payload)
                             else:
-                                callback(parsed)
+                                callback(payload)
                         except Exception as e:
                             logger.error(f"Error in subscriber callback for {channel}: {e}")
         except asyncio.CancelledError:

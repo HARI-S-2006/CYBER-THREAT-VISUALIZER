@@ -699,19 +699,20 @@ class AnomalyDetectionService:
         self._retrain_task = asyncio.create_task(self._retrain_loop())
     
     async def process_features(self, features: dict) -> dict:
-        is_anomaly, score, details = self.detector.predict_single(features)
+        result = dict(features)
+        is_anomaly, score, details = self.detector.predict_single(result)
         
-        features["anomaly"] = bool(is_anomaly)
-        features["threat_score"] = details.get("normalized_score", 0.0)
-        features["threat_type"] = details.get("threat_type", "UNKNOWN")
-        features["threat_details"] = details
+        result["anomaly"] = bool(is_anomaly)
+        result["threat_score"] = details.get("normalized_score", 0.0)
+        result["threat_type"] = details.get("threat_type", "UNKNOWN")
+        result["threat_details"] = details
         
         async with self._buffer_lock:
-            self._retrain_buffer.append(features)
+            self._retrain_buffer.append(result)
             if len(self._retrain_buffer) > 10000:
                 self._retrain_buffer = self._retrain_buffer[-5000:]
         
-        return features
+        return result
     
     async def _retrain_loop(self) -> None:
         while True:

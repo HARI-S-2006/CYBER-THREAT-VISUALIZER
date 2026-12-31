@@ -21,7 +21,7 @@ function latLonToVector3(lat: number, lon: number, radius: number = EARTH_RADIUS
 
 function ThreatArc({ 
   startLat, startLon, endLat, endLon, 
-  color, progress, intensity 
+  color, intensity 
 }: {
   startLat: number
   startLon: number
@@ -31,8 +31,6 @@ function ThreatArc({
   progress: number
   intensity: number
 }) {
-  const lineRef = useRef<THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial> | null>(null)
-  
   const start = useMemo(() => latLonToVector3(startLat, startLon), [startLat, startLon])
   const end = useMemo(() => latLonToVector3(endLat, endLon), [endLat, endLon])
   const mid = useMemo(() => {
@@ -44,41 +42,29 @@ function ThreatArc({
   const curve = useMemo(() => new THREE.QuadraticBezierCurve3(start, mid, end), [start, mid, end])
   const points = useMemo(() => curve.getPoints(32), [curve])
   
-  const geometry = useMemo(() => {
-    const g = new THREE.BufferGeometry().setFromPoints(points)
-    return g
-  }, [points])
-  
+  const geometry = useMemo(() => new THREE.BufferGeometry().setFromPoints(points), [points])
   const material = useMemo(() => new THREE.LineBasicMaterial({
     color,
     transparent: true,
-    opacity: 0.8,
-    linewidth: 3,
+    opacity: 0.85,
   }), [color])
-  
-  // Initialize the line
+  const line = useMemo(() => new THREE.Line(geometry, material), [geometry, material])
+
   useEffect(() => {
-    if (!lineRef.current) {
-      lineRef.current = new THREE.Line(geometry, material)
+    return () => {
+      geometry.dispose()
+      material.dispose()
     }
-  }, [])
+  }, [geometry, material])
   
-  // Animate the line progress
+  // Animate a laser pulse traveling along the arc
   useFrame(({ clock }) => {
-    if (!lineRef.current) return
-    
-    // Create a laser pulse effect traveling along the arc
-    const p = Math.min(1, (clock.getElapsedTime() * 0.5) % 1)
-    const positions = geometry.attributes.position.array as Float32Array
-    
-    // We update the draw range to simulate a beam shooting across
-    const drawPoints = Math.floor(p * 32)
+    const p = Math.min(1, (clock.getElapsedTime() * 0.6) % 1)
+    const drawPoints = Math.max(2, Math.floor(p * 33))
     geometry.setDrawRange(0, drawPoints)
-    
-    geometry.attributes.position.needsUpdate = true
   })
   
-  return lineRef.current ? <primitive object={lineRef.current} /> : null
+  return <primitive object={line} />
 }
 
 function CyberEarth({ isUnderAttack }: { isUnderAttack: boolean }) {
@@ -171,26 +157,31 @@ function DataNodes() {
 }
 
 export function GlobeScene() {
-  const { threats, showArcs, showThreatsOnly } = useStore()
+  const { threats, packets, showArcs, showThreatsOnly, autoRotate } = useStore()
   
   const threatArcs = useMemo(() => {
-    if (!showArcs || showThreatsOnly) return []
+    if (!showArcs) return []
+
+    const source = showThreatsOnly ? threats : [...threats, ...packets]
     
-    return threats
-      .filter(t => t.threat_score > 0.3 && t.src_lat && t.dst_lat)
+    return source
+      .filter((t: any) => t.src_lat != null && t.dst_lat != null && (showThreatsOnly ? (t.threat_score ?? 0) > 0.3 : true))
       .slice(0, 50)
-      .map((threat, i) => ({
-        ...threat,
-        color: new THREE.Color(
-          threat.threat_score > 0.7 ? 0xFF0033 :
-          threat.threat_score > 0.5 ? 0xFF8800 :
-          threat.threat_score > 0.3 ? 0xFFCC00 :
-          0x39FF14
-        ),
-        progress: 0,
-        intensity: 1 + threat.threat_score,
-      }))
-  }, [threats, showArcs, showThreatsOnly])
+      .map((item: any) => {
+        const score = item.threat_score ?? 0
+        return {
+          ...item,
+          color: new THREE.Color(
+            score > 0.7 ? 0xFF0033 :
+            score > 0.5 ? 0xFF8800 :
+            score > 0.3 ? 0xFFCC00 :
+            0x39FF14
+          ),
+          progress: 0,
+          intensity: 1 + score,
+        }
+      })
+  }, [threats, packets, showArcs, showThreatsOnly])
   
   const isUnderAttack = useMemo(() => {
     if (threats.length === 0) return false;
@@ -205,7 +196,7 @@ export function GlobeScene() {
         enableZoom={true} 
         minDistance={60} 
         maxDistance={300}
-        autoRotate={true}
+        autoRotate={autoRotate}
         autoRotateSpeed={0.5}
       />
       

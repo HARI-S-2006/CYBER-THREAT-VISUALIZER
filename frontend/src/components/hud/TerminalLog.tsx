@@ -6,7 +6,7 @@ export function TerminalLog() {
   
   const logEntries = packets.slice(0, 20).map((p, i) => ({
     id: i,
-    timestamp: p.start_time,
+    timestamp: p.start_time ?? p.timestamp ?? Date.now() / 1000,
     src: `${p.src_ip}:${p.src_port}`,
     dst: `${p.dst_ip}:${p.dst_port}`,
     protocol: p.protocol,
@@ -15,7 +15,7 @@ export function TerminalLog() {
     threat_type: p.threat_type,
   }))
   
-  const formatTime = (ts: number) => new Date(ts * 1000).toLocaleTimeString()
+  const formatTime = (ts: number) => (Number.isFinite(ts) ? new Date(ts * 1000).toLocaleTimeString() : '--:--:--')
   
   return (
     <div className="flex-1 overflow-hidden flex flex-col">

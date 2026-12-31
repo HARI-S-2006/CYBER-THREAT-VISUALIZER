@@ -45,11 +45,27 @@ A real-time network intrusion detection system with 3D WebGL visualization, capt
 | Node.js | 20+ | [nodejs.org](https://nodejs.org) |
 | Npcap (Windows) | Latest | [npcap.com](https://npcap.com/) ✅ **Check "WinPcap API-compatible Mode"** |
 
-### Option 1: Windows (cmd.exe as Administrator)
+### Option 1: Windows (PowerShell as Administrator — Recommended)
 
-```cmd
+```powershell
 cd C:\Users\shari\cyber-threat-visualizer
-scripts\start-all.bat
+.\scripts\start-all.ps1
+```
+
+This opens **exactly 4 visible PowerShell windows** in sequence:
+1. **WINDOW 1**: Docker Infrastructure Monitor (Redis `:6379`, Zookeeper `:2181`, Kafka `:9092`)
+2. **WINDOW 2**: Backend API (FastAPI + ML on `http://localhost:8000`)
+3. **WINDOW 3**: Packet Sniffer (Scapy/Npcap live capture — requires Administrator)
+4. **WINDOW 4**: Frontend (React + Vite + Three.js on `http://localhost:3000`)
+
+You can also run `scripts\start-all.bat`, which invokes `scripts\start-all.ps1`.
+
+```powershell
+# Health check all services
+.\scripts\health-check.ps1
+
+# Stop only this project's services cleanly
+.\scripts\stop-all.ps1
 ```
 
 ### Option 2: Linux/Ubuntu/WSL2
@@ -59,9 +75,9 @@ chmod +x scripts/start-all.sh
 ./scripts/start-all.sh
 ```
 
-### Option 3: Docker (All Platforms)
+### Option 3: Docker Infrastructure Only
 ```bash
-docker-compose up --build
+docker compose up -d redis zookeeper kafka
 ```
 
 ---
@@ -72,7 +88,7 @@ docker-compose up --build
 |---------|-----|-------------|
 | **Command Center** | http://localhost:3000 | Main 3D Globe Dashboard |
 | **API Docs** | http://localhost:8000/docs | FastAPI Swagger UI |
-| **Health Check** | http://localhost:8000/api/v1/health | System status |
+| **Health Check** | http://localhost:8000/health | System status |
 | **Live Stats** | http://localhost:8000/api/v1/stats | Real-time metrics |
 | **WebSocket** | ws://localhost:8000/ws/live | Real-time data feed |
 
@@ -80,16 +96,18 @@ docker-compose up --build
 
 ## 🧪 Verification & Testing
 
-```bash
-# Run all tests
-python tests/test_integration.py
-# → 6 passed, 0 failed
+```powershell
+# Authoritative backend venv tests (29 passed)
+.\backend\.venv\Scripts\python.exe -m pytest tests\test_components.py tests\test_integration.py tests\test_pipeline.py -v
 
-pytest tests/test_components.py -v
-# → 18 passed
+# Enumerate Npcap capture interfaces
+$env:PYTHONPATH = "$PWD"
+.\backend\.venv\Scripts\python.exe -m backend.sniffer.packet_sniffer --list-interfaces
 
-# Frontend build
-cd frontend && npm run build
+# Frontend typecheck & build
+cd frontend
+npx tsc --noEmit
+npm run build
 ```
 
 ---
@@ -97,23 +115,30 @@ cd frontend && npm run build
 ## 🎯 Live Attack Demo (Viva Script)
 
 ### 1. Start System
-```cmd
-scripts\start-all.bat
+```powershell
+cd C:\Users\shari\cyber-threat-visualizer
+.\scripts\start-all.ps1
 ```
-Wait for all 4 windows: Redis, Backend (8000), Sniffer, Frontend (3000)
+Wait for all 4 windows in order:
+1. **Docker Infrastructure Monitor** (Redis, Zookeeper, Kafka healthy)
+2. **Backend API** (`:8000`)
+3. **Packet Sniffer** (Admin Npcap/Scapy)
+4. **Frontend** (`:3000`)
 
-### 2. Verify Health
-```cmd
-redis-cli ping                    # → PONG
-curl http://localhost:8000/api/v1/stats
-# Open http://localhost:3000 → Green globe
+### 2. Verify Health & Redis CLI
+```powershell
+.\scripts\health-check.ps1
+& "C:\Program Files\Redis\redis-cli.exe" -h 127.0.0.1 -p 6379 ping          # → PONG
+docker exec -it cyber-threat-redis redis-cli PSUBSCRIBE "network:*"
+# Open http://localhost:3000 → Dashboard shows CONNECTED
 ```
 
 ### 3. Launch Attack (The "Wow" Moment)
-```cmd
-# New Admin Terminal
-cd C:\Users\shari\cyber-threat-visualizer\backend
-python scripts\simulate_ddos.py --target 192.168.1.100 --rate 5000 --duration 30
+Use the **Attack Simulation** console on the left panel of `http://localhost:3000` (`SYNTHETIC` mode: `NORMAL` → `SYN` / `XMAS` / `SSH`), or run a controlled local script:
+```powershell
+cd C:\Users\shari\cyber-threat-visualizer
+$env:PYTHONPATH = "$PWD"
+.\backend\.venv\Scripts\python.exe backend\scripts\mock_ddos_redis.py --type syn --rate 20 --duration 15
 ```
 
 **Watch the Globe turn RED 🔴**

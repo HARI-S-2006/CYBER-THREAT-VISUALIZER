@@ -82,10 +82,35 @@ Write-Host "   LAUNCHING 4 SERVICE WINDOWS" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
+# Validate docker-compose.yml
+Write-Host "[INFO] Validating docker-compose.yml..." -ForegroundColor Yellow
+docker compose config --quiet
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "docker-compose.yml validation failed."
+    exit 1
+}
+Write-Host "[OK] docker-compose.yml valid" -ForegroundColor Green
+Write-Host ""
+
+# Check port conflicts before startup
+Write-Host "[INFO] Checking project ports (6379, 2181, 9092, 8000, 3000)..." -ForegroundColor Yellow
+foreach ($port in @(6379, 2181, 9092, 8000, 3000)) {
+    $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($listener) {
+        $proc = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
+        Write-Warning "Port $port is already in use by PID $($listener.OwningProcess) ($($proc.ProcessName))"
+    }
+}
+Write-Host ""
+
 # Clean up any existing project Docker resources first
-Write-Host "[INFO] Cleaning up any existing project Docker resources..." -ForegroundColor Yellow
-docker compose down -v 2>$null
-Write-Host "[OK] Cleaned up" -ForegroundColor Green
+Write-Host "[INFO] Resetting existing project Docker containers..." -ForegroundColor Yellow
+docker compose down --remove-orphans
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "[OK] Cleaned up" -ForegroundColor Green
+} else {
+    Write-Warning "docker compose down returned exit code $LASTEXITCODE"
+}
 Write-Host ""
 
 # WINDOW 1: Docker Infrastructure Monitor

@@ -63,9 +63,9 @@ export function ThreatPanel() {
                 NO ACTIVE ALERTS
               </div>
             ) : (
-              threats.slice(0, 10).map((alert) => (
+              threats.slice(0, 10).map((alert, idx) => (
                 <div 
-                  key={alert.id} 
+                  key={alert.id ?? `${alert.src_ip}-${alert.timestamp}-${idx}`} 
                   className={`group panel p-3 transition-colors ${
                     alert.threat_score > 0.7 ? 'border-l-4 border-l-red-500 bg-red-500/5' :
                     alert.threat_score > 0.5 ? 'border-l-4 border-l-orange-500 bg-orange-500/5' :
@@ -83,10 +83,10 @@ export function ThreatPanel() {
                         </span>
                       </div>
                       <p className="font-mono text-xs text-cyber-text truncate">
-                        {alert.src_ip}:{alert.src_port} → {alert.dst_ip}:{alert.dst_port}
+                        {alert.src_ip}:{alert.src_port ?? alert.features?.src_port ?? '*'} → {alert.dst_ip}:{alert.dst_port ?? alert.features?.dst_port ?? '*'}
                       </p>
                       <p className="text-xs text-cyber-textDim">
-                        {alert.src_country} → {alert.dst_country}
+                        {alert.src_country ?? 'Unknown'} → {alert.dst_country ?? 'Local'}
                       </p>
                     </div>
                     <div className="text-right flex-shrink-0 ml-2">
