@@ -18,7 +18,9 @@ export default function Sidebar() {
     setTimeRange,
     setFilters,
     activeTab,
-    setActiveTab
+    setActiveTab,
+    sidebarOpen,
+    setSidebarOpen
   } = useStore()
   
   const tabs = [
@@ -26,6 +28,8 @@ export default function Sidebar() {
     { id: 'flows', label: 'Flows', icon: '📊' },
     { id: 'anomalies', label: 'Anomalies', icon: '⚠️' },
     { id: 'alerts', label: 'Alerts', icon: '🚨' },
+    { id: 'simulation', label: 'Simulation', icon: '🧪' },
+    { id: 'live', label: 'Live Capture', icon: '📡' },
     { id: 'settings', label: 'Settings', icon: '⚙️' }
   ]
   
@@ -149,7 +153,7 @@ export default function Sidebar() {
             <span>{filters.minScore.toFixed(2)}</span>
             <span>1.0</span>
           </div>
-        </section>
+        </section
         
         <section>
           <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Search</h3>

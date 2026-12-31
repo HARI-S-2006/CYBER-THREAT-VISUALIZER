@@ -13,6 +13,8 @@ import ConnectionStatus from './ConnectionStatus'
 import { ErrorBoundary } from './ErrorBoundary'
 import { AttackConsole } from './dashboard/AttackConsole'
 import { ThreatMatrix } from './dashboard/ThreatMatrix'
+import { AttackSimulationLab } from './dashboard/AttackSimulationLab'
+import { LiveNetworkView } from './dashboard/LiveNetworkView'
 
 export default function Dashboard() {
   const { connected, connecting, activeTab, sidebarOpen, setActiveTab, setSidebarOpen } = useStore()
@@ -34,6 +36,8 @@ export default function Dashboard() {
             {activeTab === 'flows' && <FlowsView />}
             {activeTab === 'anomalies' && <AnomaliesView />}
             {activeTab === 'alerts' && <AlertsView />}
+            {activeTab === 'simulation' && <SimulationView />}
+            {activeTab === 'live' && <LiveView />}
             {activeTab === 'settings' && <SettingsView />}
           </main>
           
@@ -96,6 +100,22 @@ function AnomaliesView() {
 
 function AlertsView() {
   return <AlertPanel />
+}
+
+function SimulationView() {
+  return (
+    <div className="flex-1 overflow-hidden">
+      <AttackSimulationLab />
+    </div>
+  )
+}
+
+function LiveView() {
+  return (
+    <div className="flex-1 overflow-hidden">
+      <LiveNetworkView />
+    </div>
+  )
 }
 
 function SettingsView() {

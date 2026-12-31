@@ -1,5 +1,6 @@
 """Redis client utilities for the Cyber Threat Visualizer."""
 import asyncio
+import inspect
 import json
 import logging
 from typing import Any, Callable, Optional
@@ -204,7 +205,7 @@ class RedisManager:
                     for callback in list(self._subscribers.get(channel, [])):
                         try:
                             payload = dict(parsed) if isinstance(parsed, dict) else parsed
-                            if asyncio.iscoroutinefunction(callback):
+                            if inspect.iscoroutinefunction(callback):
                                 await callback(payload)
                             else:
                                 callback(payload)

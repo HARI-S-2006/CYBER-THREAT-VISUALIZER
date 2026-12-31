@@ -14,6 +14,9 @@ from backend.utils.redis_client import redis_manager
 from backend.api.routes import router
 from backend.api.websocket import ws_manager
 from backend.api.simulation import router as simulation_router
+from backend.api.simulator_routes import router as simulator_router
+from backend.api.interfaces import router as interfaces_router
+from backend.simulation.engine import simulation_engine
 from backend.ml.model import detection_service
 from backend.sniffer.geoip_cache import geoip_cache
 
@@ -48,11 +51,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     
     # Hook up ML detector to listen for raw features
     async def ml_feature_handler(message: dict):
-        # Ignore messages that are already threats or synthetic baseline traffic
+        # Ignore messages that are already threats, synthetic baseline, or in-process simulation events
         if message.get("anomaly") or "threat_type" in message or message.get("is_baseline"):
             return
-        # Synthetic attack scripts already publish enriched threats to channel_threats
-        if message.get("source_mode") == "SYNTHETIC":
+        if message.get("source_mode") in ("SYNTHETIC", "SIMULATION"):
             return
             
         if "src_ip" in message and "dst_ip" in message:
@@ -84,6 +86,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Shutdown
     logger.info("Shutting down Cyber Threat Visualizer API...")
     
+    # Stop simulator cleanly on shutdown
+    await simulation_engine.reset()
+
     # Stop WebSocket manager
     await ws_manager.stop()
     logger.info("WebSocket manager stopped")
@@ -122,6 +127,8 @@ def create_app() -> FastAPI:
     # Include API routes
     app.include_router(router, prefix="/api/v1")
     app.include_router(simulation_router, prefix="/api/v1")
+    app.include_router(simulator_router, prefix="/api/v1")
+    app.include_router(interfaces_router, prefix="/api/v1")
     
     # WebSocket endpoint
     @app.websocket("/ws/live")
@@ -270,8 +277,8 @@ if __name__ == "__main__":
     
     uvicorn.run(
         "backend.api.main:app",
-        host="0.0.0.0",
+        host="127.0.0.1",
         port=8000,
-        reload=True,
+        reload=False,
         log_level="info"
     )

@@ -95,10 +95,26 @@ Write-Host ""
 # Check port conflicts before startup
 Write-Host "[INFO] Checking project ports (6379, 2181, 9092, 8000, 3000)..." -ForegroundColor Yellow
 foreach ($port in @(6379, 2181, 9092, 8000, 3000)) {
-    $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($listener) {
-        $proc = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
-        Write-Warning "Port $port is already in use by PID $($listener.OwningProcess) ($($proc.ProcessName))"
+    $listeners = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
+    if ($listeners) {
+        $ownerIds = $listeners | Select-Object -ExpandProperty OwningProcess -Unique
+        foreach ($ownerId in $ownerIds) {
+            $procInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerId" -ErrorAction SilentlyContinue
+            $procName = if ($procInfo) { $procInfo.Name } else { "unknown" }
+            $procCmd = if ($procInfo) { $procInfo.CommandLine } else { "" }
+            Write-Warning "Port $port is already in use by PID $ownerId ($procName)"
+            if ($port -eq 8000) {
+                if ($procCmd -and ($procCmd -like "*backend.api.main*" -or $procCmd -like "*$ProjectRoot*")) {
+                    Write-Host "[INFO] Stopping stale project backend PID $ownerId on port 8000..." -ForegroundColor Yellow
+                    Stop-Process -Id $ownerId -Force -ErrorAction SilentlyContinue
+                    Start-Sleep -Milliseconds 500
+                    Write-Host "[OK] Stopped stale project backend PID $ownerId" -ForegroundColor Green
+                } else {
+                    Write-Error "Port 8000 is occupied by an unrelated process (PID $ownerId - $procName). Not terminating it. Free port 8000 and retry."
+                    exit 1
+                }
+            }
+        }
     }
 }
 Write-Host ""
@@ -176,7 +192,7 @@ Write-Host "[INFO] Waiting for Backend API to start..." -ForegroundColor Yellow
 $backendReady = $false
 for ($i = 1; $i -le 60; $i++) {
     try {
-        $response = Invoke-RestMethod -Uri "http://localhost:8000/health" -ErrorAction Stop -TimeoutSec 2
+        $response = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -ErrorAction Stop -TimeoutSec 2
         if ($response.status -eq "healthy") {
             $backendReady = $true
             break
@@ -186,7 +202,7 @@ for ($i = 1; $i -le 60; $i++) {
 }
 
 if ($backendReady) {
-    Write-Host "[OK] Backend API running on http://localhost:8000" -ForegroundColor Green
+    Write-Host "[OK] Backend API running on http://127.0.0.1:8000" -ForegroundColor Green
 } else {
     Write-Warning "Backend API may still be starting..."
 }
@@ -247,10 +263,10 @@ Write-Host "============================================================" -Foreg
 Write-Host ""
 Write-Host "Access Points:" -ForegroundColor Cyan
 Write-Host "  Command Center:  http://localhost:3000" -ForegroundColor Cyan
-Write-Host "  API Docs:        http://localhost:8000/docs" -ForegroundColor Cyan
-Write-Host "  Health Check:    http://localhost:8000/health" -ForegroundColor Cyan
-Write-Host "  Live Stats:      http://localhost:8000/api/v1/stats" -ForegroundColor Cyan
-Write-Host "  WebSocket:       ws://localhost:8000/ws/live" -ForegroundColor Cyan
+Write-Host "  API Docs:        http://127.0.0.1:8000/docs" -ForegroundColor Cyan
+Write-Host "  Health Check:    http://127.0.0.1:8000/health" -ForegroundColor Cyan
+Write-Host "  Live Stats:      http://127.0.0.1:8000/api/v1/stats" -ForegroundColor Cyan
+Write-Host "  WebSocket:       ws://127.0.0.1:8000/ws/live" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Window Order:" -ForegroundColor Cyan
 Write-Host "  1. Docker Infrastructure Monitor" -ForegroundColor White

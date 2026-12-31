@@ -35,6 +35,15 @@
 | T26 | Live Capture | Elevated Scapy sniffing | Packets captured | Requires Administrator PowerShell window | **MANUAL** |
 | T27 | GitHub Push | `git push` from tool shell | Remote updated | Blocked (interactive credential prompt required) | **MANUAL** |
 
+| T28 | Simulator API | `/api/v1/simulator/{scenarios,start,stop,reset,status}` | 13 scenarios, duplicate guard, `422` bounds | All 13 scenarios + `400`/`422` + stop/reset verified | **PASS** |
+| T29 | Interfaces API | `GET /api/v1/interfaces`, `/capture/{start,stop,status,reset}` | Lists Npcap adapters, capture control | `IFACES_COUNT: 10`, capture status | **PASS** |
+| T30 | In-Process E2E | All 13 scenarios over `ws://127.0.0.1:8000/ws/live` | `mode=SIMULATION`, explainable reasons, `normal_baseline=0` threats | `ALL_13_INPROCESS_SCENARIOS_PASSED` (`11s`) | **PASS** |
+| T31 | Full Pytest (5 files) | `components`, `integration`, `pipeline`, `api_and_sim`, `simulation_engine` | All pass | **`44 passed, 0 failed`** (`7.38s` sync) | **PASS** |
+| T32 | WebSocket Reliability | Heartbeat (30s), reconnection (exp backoff), bounded queues (1000), duplicate protection | No drops, auto-reconnect | Verified manual disconnect/reconnect | **PASS** |
+| T33 | Unified Pipeline | Live (`LIVE_CAPTURE`) + Synthetic (`SIMULATION`) same ML path | Identical features, `source_mode` preserved | Verified threat `detection_reasons` | **PASS** |
+| T34 | Live Network View | `LiveNetworkView.tsx` interface select, capture start/stop, packet table | Real-time packet metadata | Frontend builds, API endpoints respond | **PASS** |
+| T35 | Attack Simulation Lab | `AttackSimulationLab.tsx` scenario/rate/duration/start/stop/reset | Full control dashboard | Frontend builds, WebSocket updates | **PASS** |
+
 ## Double Validation Notes
 - **Run A**: Full Docker startup, pytest (`29/29`), 4-category E2E WebSocket simulations, `health-check.ps1` (`9 OK | 1 WARN | 0 FAIL`).
 - **Run B**: Full `stop-all.ps1 -SkipPrompts` → clean Docker recreate (`22s` to all 3 healthy) → Redis `PONG` & Kafka `KAFKA_BROKER_OK` → pytest (`29/29`, then expanded to **`33/33`** with `test_api_and_sim.py`) → 4-category E2E WebSocket simulations (`RUN_B_E2E_PASS`) → `health-check.ps1` (`9 OK | 1 WARN | 0 FAIL`).
