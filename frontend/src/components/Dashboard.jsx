@@ -51,22 +51,18 @@ export default function Dashboard() {
 }
 
 function GlobeView() {
-  const { dashboardStats, globeData } = useStore()
+  const { dashboardStats, globeData, threats, anomalies } = useStore()
   
   return (
     <div className="relative h-full w-full">
       <ErrorBoundary>
         <Canvas
-          camera={{ position: [0, 0, 200], fov: 50 }}
+          camera={{ position: [0, 0, 180], fov: 45 }}
           gl={{ antialias: true, alpha: true, preserveDrawingBuffer: false }}
           style={{ width: '100%', height: '100%' }}
         >
           <color attach="background" args={['#000000']} />
-          <fog attach="fog" args={['#000000', 100, 500]} />
-          
-          <ambientLight intensity={0.3} color="#39FF14" />
-          <directionalLight position={[200, 200, 200]} intensity={1.5} color="#ffffff" castShadow />
-          <pointLight position={[0, 0, 0]} color="#39FF14" intensity={0.5} distance={300} decay={2} />
+          <fog attach="fog" args={['#000000', 80, 400]} />
           
           <GlobeScene />
         </Canvas>
@@ -79,8 +75,43 @@ function GlobeView() {
       <AttackConsole />
       <ThreatMatrix />
       
+      {/* Globe Legend */}
+      <div className="absolute bottom-4 left-4 z-10 glass-panel p-3 rounded-lg border border-cyan-500/30">
+        <div className="flex items-center gap-2 text-xs font-mono text-cyan-400 mb-2">
+          <span>THREAT LEGEND</span>
+        </div>
+        <div className="flex flex-wrap gap-3 text-[10px] font-mono">
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-red-500" />
+            <span className="text-red-400">CRITICAL (&gt;0.8)</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-orange-500" />
+            <span className="text-orange-400">HIGH (&gt;0.6)</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-yellow-500" />
+            <span className="text-yellow-400">MEDIUM (&gt;0.4)</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-cyan-500" />
+            <span className="text-cyan-400">LOW (&lt;0.4)</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3 text-[10px] font-mono mt-2">
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" />
+            <span className="text-red-400">ACTIVE THREAT</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-cyan-500" />
+            <span className="text-cyan-400">NORMAL TRAFFIC</span>
+          </div>
+        </div>
+      </div>
+      
       <div className="absolute bottom-4 left-4 z-10 flex gap-2 flex-wrap max-w-[400px]">
-        {globeData?.arcs?.slice(0, 5).map((arc, i) => (
+        {[{...threats[0], ...anomalies.find(a => a.is_anomaly)}]?.map((arc, i) => (
           <ArcInfoCard key={i} arc={arc} />
         ))}
       </div>
